@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
+import { IconArrowUpRight, IconEqual, IconX } from "@tabler/icons-react";
 
 import { startCancellableScroll } from "../lib/cancellable-scroll";
 
 const links = [
   ["about", "ABOUT"],
+  ["travel", "TRAVEL"],
   ["experience", "EXPERIENCE"],
   ["foundations", "FOUNDATIONS"],
   ["research", "RESEARCH"],
@@ -35,6 +37,7 @@ export function Navigation({ homePath }: NavigationProps = {}) {
   const navigationRunRef = useRef(0);
   const mountedRef = useRef(true);
   const headerRef = useRef<HTMLElement>(null);
+  const disclosureRef = useRef<HTMLDetailsElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const firstNavLinkRef = useRef<HTMLAnchorElement>(null);
   const focusFirstLinkOnOpenRef = useRef(false);
@@ -51,7 +54,6 @@ export function Navigation({ homePath }: NavigationProps = {}) {
 
       const rect = section.getBoundingClientRect();
       if (rect.top <= marker) current = id;
-      if (rect.top <= marker && rect.bottom > marker) break;
     }
 
     setActive(current);
@@ -95,15 +97,23 @@ export function Navigation({ homePath }: NavigationProps = {}) {
 
   useEffect(() => {
     const header = headerRef.current;
+    const disclosure = disclosureRef.current;
+    const wasOpen = disclosure?.open;
+    const restoreFocus = disclosure?.contains(document.activeElement);
     header?.setAttribute("data-navigation-ready", "true");
-
-    return () => header?.removeAttribute("data-navigation-ready");
+    if (restoreFocus) menuButtonRef.current?.focus({ preventScroll: true });
+    const frame = wasOpen ? requestAnimationFrame(() => setMenuOpen(true)) : null;
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      header?.removeAttribute("data-navigation-ready");
+    };
   }, []);
 
   useEffect(() => {
     let frame = 0;
     const updateActiveSection = () => {
       frame = 0;
+      headerRef.current?.toggleAttribute("data-scrolled", window.scrollY > 12);
       syncActiveFromViewport();
     };
     const scheduleUpdate = () => {
@@ -237,8 +247,7 @@ export function Navigation({ homePath }: NavigationProps = {}) {
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(mobileNavigationMedia);
-    const closeAtDesktopBreakpoint = (event: MediaQueryListEvent) => {
-      if (event.matches) return;
+    const closeAtDesktopBreakpoint = () => {
       focusFirstLinkOnOpenRef.current = false;
       setMenuOpen(false);
     };
@@ -281,14 +290,23 @@ export function Navigation({ homePath }: NavigationProps = {}) {
 
   const toggleMenu = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {
     const nextOpen = !menuOpen;
+    if (nextOpen) cancelScrollRef.current();
     // Keyboard and assistive-technology clicks report detail=0. Pointer users
     // keep their current focus instead of receiving a synthetic link focus.
     focusFirstLinkOnOpenRef.current = nextOpen && event.detail === 0;
     setMenuOpen(nextOpen);
   }, [menuOpen]);
 
+  const Name = homePath ? "span" : "h1";
+  const MenuIcon = menuOpen ? IconX : IconEqual;
   return (
-    <header ref={headerRef} className={`site-header${menuOpen ? " is-menu-open" : ""}`}>
+    <header
+      ref={headerRef}
+      className={`site-header${menuOpen ? " is-menu-open" : ""}`}
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+      }}
+    >
       <a
         className="wordmark"
         href={homePath ?? "#hero"}
@@ -296,8 +314,42 @@ export function Navigation({ homePath }: NavigationProps = {}) {
         translate="no"
         onClick={homePath ? undefined : (event) => navigateToSection(event, "hero")}
       >
-        <span aria-hidden="true">›_</span> JAXON
+        <picture><img src="/assets/flight-mark.webp" width="240" height="160" alt="" /></picture>
+        <div>
+          <Name className="hero-name" id={homePath ? undefined : "hero-title"}>Jaxon Hu</Name>
+          {!homePath && <p className="hero-positioning">AI Engineer &amp; Traveler</p>}
+        </div>
       </a>
+      {!homePath && (
+        <a
+          className="atlas-contact"
+          href="#contact"
+          aria-current={active === "contact" ? "location" : undefined}
+          onClick={event => navigateToSection(event, "contact")}
+        >
+          Contact <IconArrowUpRight aria-hidden="true" stroke={1.6} />
+        </a>
+      )}
+      <button
+        ref={menuButtonRef}
+        type="button"
+        className="system-mark system-mark-trigger"
+        aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={menuOpen}
+        aria-controls="primary-navigation"
+        onClick={toggleMenu}
+      >
+        <span className="menu-toggle-label" aria-hidden="true">
+          {menuOpen ? "Close" : "Menu"}
+        </span>
+        {!homePath && <MenuIcon aria-hidden="true" stroke={1.5} />}
+      </button>
+      <details ref={disclosureRef} className="nav-disclosure">
+        <summary aria-controls="primary-navigation">
+          <span className="menu-toggle-label">Menu</span>
+          <span className="menu-toggle-label">Close</span>
+        </summary>
+      </details>
       <nav
         className="nav-scroll"
         id="primary-navigation"
@@ -318,20 +370,6 @@ export function Navigation({ homePath }: NavigationProps = {}) {
           </a>
         ))}
       </nav>
-      <span className="system-mark system-mark-static" aria-hidden="true">
-        <span className="system-mark-dots"><i /><i /><i /><i /></span>
-      </span>
-      <button
-        ref={menuButtonRef}
-        type="button"
-        className="system-mark system-mark-trigger"
-        aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-        aria-expanded={menuOpen}
-        aria-controls="primary-navigation"
-        onClick={toggleMenu}
-      >
-        <span className="system-mark-dots" aria-hidden="true"><i /><i /><i /><i /></span>
-      </button>
     </header>
   );
 }

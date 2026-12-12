@@ -12,7 +12,7 @@ function useHeroExperienceNavigation() {
       const origin = event.target;
       if (!(origin instanceof Element)) return;
 
-      const link = origin.closest<HTMLAnchorElement>('a.hero-cta[href^="#"]');
+      const link = origin.closest<HTMLAnchorElement>('#hero a[href^="#"]');
       if (!link) return;
 
       navigation.navigate(event, link.hash);

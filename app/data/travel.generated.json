@@ -1,11 +1,29 @@
 {
   "schemaVersion": 2,
   "counts": {
-    "airports": 33,
-    "countries": 9,
-    "routes": 38
+    "airports": 40,
+    "countries": 10,
+    "routes": 45
   },
   "airports": [
+    {
+      "iata": "ASR",
+      "city": "Kayseri",
+      "country": "Turkey",
+      "countryCode": "TR",
+      "lat": 38.770401,
+      "lng": 35.495399,
+      "visits": 1
+    },
+    {
+      "iata": "AYT",
+      "city": "Antalya",
+      "country": "Turkey",
+      "countryCode": "TR",
+      "lat": 36.898701,
+      "lng": 30.800501,
+      "visits": 1
+    },
     {
       "iata": "BKI",
       "city": "Kota Kinabalu",
@@ -31,7 +49,7 @@
       "countryCode": "CN",
       "lat": 23.392401,
       "lng": 113.299004,
-      "visits": 4
+      "visits": 8
     },
     {
       "iata": "CEB",
@@ -79,6 +97,15 @@
       "visits": 2
     },
     {
+      "iata": "DLM",
+      "city": "Dalaman",
+      "country": "Turkey",
+      "countryCode": "TR",
+      "lat": 36.7131,
+      "lng": 28.7925,
+      "visits": 1
+    },
+    {
       "iata": "DMK",
       "city": "Bangkok",
       "country": "Thailand",
@@ -112,7 +139,7 @@
       "countryCode": "CN",
       "lat": 30.23609,
       "lng": 120.428865,
-      "visits": 50
+      "visits": 56
     },
     {
       "iata": "HKG",
@@ -122,6 +149,15 @@
       "lat": 22.31184,
       "lng": 113.914862,
       "visits": 6
+    },
+    {
+      "iata": "IST",
+      "city": "Istanbul",
+      "country": "Turkey",
+      "countryCode": "TR",
+      "lat": 41.274874,
+      "lng": 28.732136,
+      "visits": 3
     },
     {
       "iata": "KBV",
@@ -139,7 +175,7 @@
       "countryCode": "JP",
       "lat": 34.427299,
       "lng": 135.244003,
-      "visits": 1
+      "visits": 3
     },
     {
       "iata": "KUL",
@@ -158,6 +194,15 @@
       "lat": -37.670732,
       "lng": 144.837898,
       "visits": 2
+    },
+    {
+      "iata": "NAV",
+      "city": "Nevşehir",
+      "country": "Turkey",
+      "countryCode": "TR",
+      "lat": 38.7719,
+      "lng": 34.5345,
+      "visits": 1
     },
     {
       "iata": "NKG",
@@ -184,7 +229,7 @@
       "countryCode": "CN",
       "lat": 40.077349,
       "lng": 116.596702,
-      "visits": 2
+      "visits": 4
     },
     {
       "iata": "PKX",
@@ -193,7 +238,7 @@
       "countryCode": "CN",
       "lat": 39.501289,
       "lng": 116.413967,
-      "visits": 1
+      "visits": 3
     },
     {
       "iata": "PVG",
@@ -203,6 +248,15 @@
       "lat": 31.1434,
       "lng": 121.805,
       "visits": 5
+    },
+    {
+      "iata": "SAW",
+      "city": "Pendik, Istanbul",
+      "country": "Turkey",
+      "countryCode": "TR",
+      "lat": 40.898602,
+      "lng": 29.3092,
+      "visits": 1
     },
     {
       "iata": "SHE",
@@ -302,9 +356,24 @@
       "lat": 24.543889,
       "lng": 118.127454,
       "visits": 2
+    },
+    {
+      "iata": "YIW",
+      "city": "Yiwu/Jinhua",
+      "country": "China",
+      "countryCode": "CN",
+      "lat": 29.342095,
+      "lng": 120.03116,
+      "visits": 2
     }
   ],
   "routes": [
+    {
+      "from": "ASR",
+      "to": "AYT",
+      "count": 1,
+      "bidirectional": false
+    },
     {
       "from": "BKI",
       "to": "HGH",
@@ -332,8 +401,14 @@
     {
       "from": "CAN",
       "to": "HGH",
-      "count": 2,
+      "count": 4,
       "bidirectional": true
+    },
+    {
+      "from": "CAN",
+      "to": "IST",
+      "count": 1,
+      "bidirectional": false
     },
     {
       "from": "CAN",
@@ -344,6 +419,12 @@
     {
       "from": "CAN",
       "to": "SYD",
+      "count": 1,
+      "bidirectional": false
+    },
+    {
+      "from": "CAN",
+      "to": "YIW",
       "count": 1,
       "bidirectional": false
     },
@@ -380,6 +461,12 @@
     {
       "from": "CNS",
       "to": "SYD",
+      "count": 1,
+      "bidirectional": false
+    },
+    {
+      "from": "DLM",
+      "to": "SAW",
       "count": 1,
       "bidirectional": false
     },
@@ -422,8 +509,8 @@
     {
       "from": "HGH",
       "to": "KIX",
-      "count": 1,
-      "bidirectional": false
+      "count": 3,
+      "bidirectional": true
     },
     {
       "from": "HGH",
@@ -440,7 +527,7 @@
     {
       "from": "HGH",
       "to": "PEK",
-      "count": 2,
+      "count": 4,
       "bidirectional": true
     },
     {
@@ -474,6 +561,18 @@
       "bidirectional": true
     },
     {
+      "from": "IST",
+      "to": "NAV",
+      "count": 1,
+      "bidirectional": false
+    },
+    {
+      "from": "IST",
+      "to": "PKX",
+      "count": 1,
+      "bidirectional": false
+    },
+    {
       "from": "KUL",
       "to": "TWU",
       "count": 1,
@@ -484,6 +583,12 @@
       "to": "XIY",
       "count": 6,
       "bidirectional": true
+    },
+    {
+      "from": "PKX",
+      "to": "YIW",
+      "count": 1,
+      "bidirectional": false
     },
     {
       "from": "PVG",

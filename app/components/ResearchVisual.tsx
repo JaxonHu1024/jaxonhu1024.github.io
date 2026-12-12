@@ -246,7 +246,9 @@ export function ResearchVisual({ variant }: { variant: Variant }) {
       scheduleRender();
     });
     observer.observe(canvas);
-    const visibilityObserver = new IntersectionObserver(([entry]) => {
+    const visibilityObserver = new IntersectionObserver((entries) => {
+      const entry = entries.at(-1);
+      if (!entry) return;
       visible = entry.isIntersecting
         && entry.intersectionRatio >= RESEARCH_VISIBILITY_THRESHOLD;
       if (visible) scheduleRender();

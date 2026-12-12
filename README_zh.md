@@ -1,11 +1,11 @@
-# JAXON — 信号排版个人主页
+# Jaxon Hu — 飞行足迹
 
 [English](./README.md) · **简体中文**
 
-> 将模型能力转化为真实世界中的可用系统。
+> 我做 AI 系统，也想带你看看我去过的地方。
 
 [jaxonhu1024.github.io](https://jaxonhu1024.github.io) 的完整源码——一个单页、
-以信号排版为核心的个人作品集。站点经服务端渲染后导出为纯静态产物，并由 CI 自动部署到
+以交互式数字地球开场的个人作品集。站点经服务端渲染后导出为纯静态产物，并由 CI 自动部署到
 GitHub Pages。构建产物不纳入版本管理；经过隐私收缩的旅行聚合会纳入版本管理，确保每个
 干净检出都发布同一份已审查数据。
 
@@ -22,6 +22,8 @@ GitHub Pages。构建产物不纳入版本管理；经过隐私收缩的旅行�
 
 ## 亮点
 
+- **数字地球。** 拖动或按方向键旋转地球。点击 **Open map** 展开浮雕图并保留所选航线。
+  用加减键缩放，Home 复位，Esc 返回地球。点击机场和航线总数可进入详细筛选。禁用脚本时仍能查看静态地球。
 - **默认静态。** 页面通过 Cloudflare Worker 入口做服务端渲染，再导出为纯 HTML——
   无需客户端 JavaScript 即可阅读全部内容。
 - **无障碍动效。** 首屏与研究区的环境动画在离屏时通过 `IntersectionObserver` 暂停，
@@ -31,8 +33,8 @@ GitHub Pages。构建产物不纳入版本管理；经过隐私收缩的旅行�
 - **精心的无障碍设计。** 提供跳转链接、可聚焦的地标区块，以及贯穿全站的 ARIA 标注。
 - **静态发布元数据。** canonical、Open Graph、Twitter Card、robots 与 sitemap 均按
   GitHub Pages 域名确定性生成。
-- **隐私安全的旅行足迹。** Flighty 数据仅在构建前生成机场与航线聚合，原始行程细节始终
-  保留在本地。
+- **旅行地图。** 打开 `#travel` 可按地区、机场或航线查看足迹。点击学校下方的城市可在地图上
+  定位南京和新加坡。脚本加载期间仍可查看静态地图、开关移动菜单。网站只发布聚合后的飞行数据。
 
 ## 环境要求
 
@@ -88,12 +90,17 @@ npm run travel:sync -- /path/to/FlightyExport.csv
 npm run verify
 ```
 
-导入器会把重复航段和反向航段合并成一条走廊；只有两个方向都真实出现时，才将其标记为
-双向。同步日期之后的未来航班不会进入公开足迹。写入 `app/data/travel.generated.json` 的
-公开投影只保留机场/国家或地区/走廊计数、机场展示坐标与访问次数，以及走廊次数/方向性；普通构建不会读取
+导入器按两个机场的 IATA 代码排序。重复和反向飞行合并为同一条航线，每个视图只画一次。
+同城不同机场分别保留。同步日期之后的航班不会进入公开足迹。`app/data/travel.generated.json`
+只保留机场、国家或地区和航线的汇总、展示坐标、次数及双向标记。普通构建不会读取
 私有 CSV。机场元数据来自公有领域的 [OurAirports 数据集](https://ourairports.com/data/)，实心底图来自公有领域的
 [Natural Earth 数据](https://www.naturalearthdata.com/)。本地更新流程详见
 [`data/private/README.md`](./data/private/README.md)。
+
+浮雕底图随站点提供。重新生成时，准备第 5 级 Mapzen Terrarium 瓦片，列号 16–31、行号 8–22，
+按 `<列号>-<行号>.png` 存放。安装 `sharp` 后运行
+`node scripts/build-atlas-relief.mjs <瓦片目录> public/assets/atlas-relief.webp`。
+浮雕覆盖东经 0°–180°，北纬 66° 至南纬 54°。地形经过艺术化处理，飞机动画仅示意两座机场之间的连接。
 
 ## 部署
 
@@ -108,9 +115,9 @@ npm run verify
 
 ```
 app/                  页面源码、React 组件与样式
-├─ components/        导航、像素肖像与研究可视化
+├─ components/        导航、数字地球、旅行地图与研究可视化
 ├─ data/              隐私安全的旅行聚合数据
-├─ lib/               可打断滚动与动效辅助函数
+├─ lib/               球面投影、航班汇总、滚动与动效辅助函数
 ├─ layout.tsx         根布局 + 静态发布元数据
 ├─ page.tsx           单页作品集内容
 └─ globals.css        深色信号视觉系统

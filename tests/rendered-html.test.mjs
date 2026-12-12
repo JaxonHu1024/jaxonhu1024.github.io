@@ -31,15 +31,15 @@ test("server-renders the JAXON portfolio and public contact paths", async () => 
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
-  assert.match(html, /<title>Jaxon \| AI Engineer<\/title>/);
+  assert.match(html, /<title>Jaxon Hu — AI Engineer &amp; Traveler<\/title>/);
   assert.match(
     html,
-    /AI Engineer specializing in AI agents, AIGC, VLMs, LLMs, and autonomous driving\./,
+    /Follow Jaxon Hu’s travels from Nanjing to Singapore and beyond, and explore his work on AI agents, multimodal systems and sensing\./,
   );
-  assert.match(html, /property="og:title" content="Jaxon \| AI Engineer"/);
+  assert.match(html, /property="og:title" content="Jaxon Hu — AI Engineer &amp; Traveler"/);
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
-  assert.match(html, /name="twitter:title" content="Jaxon \| AI Engineer"/);
-  assert.match(html, /name="twitter:image:alt" content="JAXON signal field"/);
+  assert.match(html, /name="twitter:title" content="Jaxon Hu — AI Engineer &amp; Traveler"/);
+  assert.match(html, /name="twitter:image:alt" content="Jaxon Hu, AI engineer and traveler, looking out to sea at dusk"/);
   assert.match(html, /property="og:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/jaxon-signal-og\.png"/);
   assert.match(html, /name="twitter:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/jaxon-signal-og\.png"/);
   assert.match(html, /<meta name="theme-color" content="#05070B"\/>/);
@@ -79,7 +79,7 @@ test("server-renders the JAXON portfolio and public contact paths", async () => 
   assert.equal((html.match(/class="paper-link"/g) ?? []).length, 2);
   assert.match(
     html,
-    /<p class="hero-positioning">AI systems, made inspectable\.<\/p>/,
+    /<p class="hero-positioning">AI Engineer &amp; Traveler<\/p>/,
   );
   assert.doesNotMatch(
     html,
@@ -112,13 +112,13 @@ test("server-renders the JAXON portfolio and public contact paths", async () => 
   assert.doesNotMatch(html, /class="foundations-title/);
   assert.doesNotMatch(html, /foundation-spine/);
   assert.match(html, /mailto:jaxonhu01@gmail\.com/);
-  assert.match(html, /class="contact-marquee reveal"/);
-  assert.match(html, /class="contact-marquee-window"/);
-  assert.match(html, /class="contact-marquee-track" aria-hidden="true"/);
+  assert.match(html, /<h3 class="contact-headline">Say hello\.<\/h3>/);
   assert.match(
     html,
-    /For project collaborations, technical consulting, or career opportunities, feel free to reach out\./,
+    /<p class="contact-introduction">Whether it’s about AI, travel, or just something interesting, I’d love to hear from you\.<\/p>/,
   );
+  assert.doesNotMatch(html, /contact-marquee/);
+  assert.match(html, /class="copy-email"/);
   assert.doesNotMatch(html, /OPEN CHANNEL|SEND A|DIRECT CONTACT/);
   assert.match(html, new RegExp(`JAXON \/ (?:<!-- -->)?${new Date().getUTCFullYear()}`));
   assert.match(html, /https:\/\/github\.com\/JaxonHu1024/);
@@ -140,7 +140,7 @@ test("server-renders the JAXON portfolio and public contact paths", async () => 
       "large language models",
       "autonomous driving",
     ],
-    name: "Jaxon",
+    name: "Jaxon Hu",
     sameAs: [
       "https://github.com/JaxonHu1024",
       "https://x.com/HuEnzo33232",
@@ -179,7 +179,7 @@ test("server-renders the JAXON portfolio and public contact paths", async () => 
   assert.doesNotMatch(html, /JAXON\s*\/\s*PUBLICATION/);
   assert.ok(html.indexOf("9831898") < html.indexOf("9170807"));
   assert.doesNotMatch(html, /road-network-geolocalization\.png/);
-  assert.doesNotMatch(html, /Jaxon Hu|Hu Jiaxing/i);
+  assert.doesNotMatch(html, /Hu Jiaxing/i);
   assert.doesNotMatch(html, /JAXON\.EXE/);
 });
 
@@ -197,8 +197,8 @@ test("renders a branded not-found route instead of the homepage", async () => {
   assert.match(html, /class="wordmark" href="\/"/);
   assert.doesNotMatch(html, /application\/ld\+json/);
   assert.equal(
-    (html.match(/href="\/#(?:about|experience|foundations|research|contact)"/g) ?? []).length,
-    5,
+    (html.match(/href="\/#(?:about|travel|experience|foundations|research|contact)"/g) ?? []).length,
+    6,
   );
   assert.match(html, /<nav class="nav-scroll" id="primary-navigation" aria-label="Primary navigation">/);
   assert.match(
@@ -223,17 +223,17 @@ test("renders an exportable 404 route with dedicated metadata", async () => {
   assert.match(html, /ROUTE NOT FOUND_/);
 });
 
-test("research titles expose complete readable names", async () => {
+test("research topics retain their complete readable publication names", async () => {
   const response = await render();
   const html = await response.text();
 
   assert.match(
     html,
-    /<h3 aria-label="ResFi: WiFi-Enabled Device-Free Respiration Detection Based on Deep Learning">/,
+    /<h3>Detecting breathing through WiFi<\/h3><p class="paper-summary">[^<]+<\/p><p class="paper-title">ResFi: WiFi-Enabled Device-Free Respiration Detection Based on Deep Learning<\/p>/,
   );
   assert.match(
     html,
-    /<h3 aria-label="Road-Network-Based Fast Geolocalization">/,
+    /<h3>Finding locations through road networks<\/h3><p class="paper-summary">[^<]+<\/p><p class="paper-title">Road-Network-Based Fast Geolocalization<\/p>/,
   );
 });
 
@@ -272,42 +272,39 @@ test("renders a distinct public-safe About system before Experience", async () =
   assert.ok(aboutStart >= 0 && experienceStart > aboutStart);
   assert.match(
     html,
-    /href="#about"[^>]*>[\s\S]*?<span class="hero-cta-label">Explore context<\/span>/,
+    /href="#about"[^>]*>[\s\S]*?<span class="atlas-label">My story<\/span>/,
   );
   assert.doesNotMatch(html, /signal-button-arrow|>↘</);
-  assert.match(html, /<span class="hero-cta-border" aria-hidden="true">/);
-  assert.match(html, /<rect class="hero-cta-border-signal"/);
+  assert.match(html, /class="atlas-index"/);
+  assert.match(html, /class="atlas-map-link" href="#travel" data-route-link=/);
   assert.ok(html.indexOf('href="#about"') < html.indexOf('href="#experience"'));
 
   const about = html.slice(aboutStart, experienceStart);
-  assert.match(about, /JAXON\.CONTEXT/);
-  assert.match(about, /<div class="about-layout reveal">/);
-  assert.match(about, /<header class="about-copy">/);
+  const experience = html.slice(experienceStart, html.indexOf('id="foundations"'));
+  assert.match(about, /MY\.STORY/);
+  assert.match(about, /<div class="about-layout">/);
+  assert.match(about, /<header class="about-copy reveal">/);
   assert.match(
     about,
-    /<p class="signal-heading about-kicker">[\s\S]*?<span class="signal-heading__label">JAXON\.CONTEXT<\/span>/,
+    /<p class="signal-heading about-kicker">[\s\S]*?<span class="signal-heading__label">MY\.STORY<\/span>/,
   );
   assert.match(
     about,
     /<h2(?=[^>]*\bclass="about-statement")(?=[^>]*\bid="about-title")[^>]*>/,
   );
-  assert.match(about, /From model capability/);
-  assert.match(about, /to system behavior\./);
+  assert.match(about, /A little about me\./);
+  assert.match(about, /I’m Jaxon\. I studied engineering in Nanjing and Singapore/);
   assert.match(
-    about,
-    /I(?:&#x27;|')m Jaxon\. I build agents and multimodal systems whose behavior can be observed, tested, and improved\./,
-  );
-  assert.match(
-    about,
+    experience,
     /<section(?=[^>]*\bclass="about-working-loop")(?=[^>]*\baria-labelledby="about-loop-title")[^>]*>/,
   );
   assert.match(
-    about,
+    experience,
     /<p class="signal-heading about-loop-kicker">[\s\S]*?<span class="signal-heading__label">WORKING\.LOOP<\/span>/,
   );
-  assert.match(about, /<h3 id="about-loop-title">How I work\.<\/h3>/);
+  assert.match(experience, /<h3 id="about-loop-title">How I work\.<\/h3>/);
   assert.match(
-    about,
+    experience,
     /<ol class="about-loop-list">/,
   );
   for (const [index, label, detail, outcome] of [
@@ -317,7 +314,7 @@ test("renders a distinct public-safe About system before Experience", async () =
     ["04", "VERIFY", "Make claims reproducible.", "EVIDENCE"],
   ]) {
     assert.match(
-      about,
+      experience,
       new RegExp(
         `<li class="about-loop-step">[\\s\\S]*?`
           + `<span class="about-loop-index">${index}<\\/span>[\\s\\S]*?`
@@ -327,15 +324,15 @@ test("renders a distinct public-safe About system before Experience", async () =
       ),
     );
   }
-  assert.equal((about.match(/class="about-loop-step"/g) ?? []).length, 4);
-  assert.equal((about.match(/class="about-loop-index"/g) ?? []).length, 4);
-  assert.equal((about.match(/class="about-loop-label"/g) ?? []).length, 4);
-  assert.equal((about.match(/class="about-loop-detail"/g) ?? []).length, 4);
-  assert.equal((about.match(/class="about-loop-outcome"/g) ?? []).length, 4);
+  assert.equal((experience.match(/class="about-loop-step"/g) ?? []).length, 4);
+  assert.equal((experience.match(/class="about-loop-index"/g) ?? []).length, 4);
+  assert.equal((experience.match(/class="about-loop-label"/g) ?? []).length, 4);
+  assert.equal((experience.match(/class="about-loop-detail"/g) ?? []).length, 4);
+  assert.equal((experience.match(/class="about-loop-outcome"/g) ?? []).length, 4);
   assert.ok(
-    about.indexOf('class="about-copy"') < about.indexOf('class="about-travel"')
-      && about.indexOf('class="about-travel"') < about.indexOf('class="about-working-loop"'),
-    "introduction, travel footprint, and working loop should keep their reading order",
+    about.indexOf('class="about-copy reveal"') < about.indexOf('class="about-travel"')
+      && experience.indexOf('class="experience-log"') < experience.indexOf('class="about-working-loop"'),
+    "the travel footprint comes before work, followed by the working loop",
   );
   assert.doesNotMatch(about, /about-context|<dt>Focus<\/dt>|Current context/);
   assert.match(
@@ -346,11 +343,9 @@ test("renders a distinct public-safe About system before Experience", async () =
     about,
     /<p class="signal-heading travel-map-kicker">[\s\S]*?<span class="signal-heading__label">FLIGHT\.FOOTPRINT<\/span>/,
   );
-  assert.match(about, /<h3 id="travel-map-title">Places leave a signal\.<\/h3>/);
-  assert.match(
-    about,
-    /Routes I(?:&#x27;|')ve flown—and the places that keep widening how I see,[\s\S]*?learn, and build\./,
-  );
+  assert.match(about, /<h3 id="travel-map-title">Places I’ve been\.<\/h3>/);
+  assert.match(about, /Each airport pair appears once, including return flights\./);
+  assert.match(about, /The route I fly most/);
   assert.match(
     about,
     /<dl class="travel-map-stats" aria-label="Visited countries and regions summary">/,
@@ -369,29 +364,27 @@ test("renders a distinct public-safe About system before Experience", async () =
   );
   assert.match(
     about,
-    /<p class="travel-map-filter-status" aria-live="polite" aria-atomic="true"><span>Map filter<\/span><strong>All signals<\/strong><\/p>/,
+    /<p class="travel-map-filter-status" aria-live="polite" aria-atomic="true"><span>Map filter<\/span><strong>All routes<\/strong><\/p>/,
   );
   assert.match(
     about,
     /<div(?=[^>]*class="travel-map-flags-scroll")(?=[^>]*data-rail-motion="static")[^>]*>/,
   );
   assert.match(about, /<ul class="travel-map-legend" aria-label="Map legend">/);
-  assert.match(about, /Hub node/);
-  assert.match(about, /Route signal/);
+  assert.match(about, /<span>Hub<\/span>/);
+  assert.match(about, /<span>Route<\/span>/);
   assert.match(
     about,
-    /<p class="travel-map-privacy">Build-time aggregate\. Exact itinerary details are omitted\.<\/p>/,
+    /<p class="travel-map-privacy">Aggregated routes · itinerary details kept private<\/p>/,
   );
   assert.doesNotMatch(about, /Flight segments|Airports reached|travel-map-distance/);
   assert.doesNotMatch(about, /Trace window|DATA LAYER/i);
   assert.match(
     about,
-    /<svg(?=[^>]*\bclass="travel-map-canvas")(?=[^>]*\bdata-map-view="world")(?=[^>]*\bid="travel-map-canvas")(?=[^>]*\bviewBox="0 0 800 400")(?=[^>]*\bpreserveAspectRatio="xMidYMid meet")(?=[^>]*\brole="img")[^>]*>/,
+    /<svg(?=[^>]*\bclass="travel-map-canvas")(?=[^>]*\bdata-map-view="focus")(?=[^>]*\bid="travel-map-canvas")(?=[^>]*\bviewBox="[\d. ]+")(?=[^>]*\bpreserveAspectRatio="xMidYMid meet")(?=[^>]*\brole="img")[^>]*>/,
   );
-  assert.match(
-    about,
-    /<span class="travel-map-loading" role="status">ACQUIRING MAP SIGNAL<\/span>/,
-  );
+  assert.doesNotMatch(about, /ACQUIRING MAP SIGNAL/);
+  assert.match(about, /Reset map/);
   assert.match(
     about,
     /<image(?=[^>]*\bclass="travel-map-land")(?=[^>]*\bhref="\/assets\/travel-world-solid\.svg")(?=[^>]*\bwidth="800")(?=[^>]*\bheight="400")[^>]*>/,
@@ -399,7 +392,8 @@ test("renders a distinct public-safe About system before Experience", async () =
   const renderedRouteKeys = [...about.matchAll(/data-route-key="([^"]+)"/g)]
     .map((match) => match[1]);
   assert.equal(renderedRouteKeys.length, travelData.counts.routes);
-  assert.equal(new Set(renderedRouteKeys).size, renderedRouteKeys.length);
+  const unorderedPairs = renderedRouteKeys.map(key => key.split("-").sort().join("-"));
+  assert.equal(new Set(unorderedPairs).size, renderedRouteKeys.length);
   assert.equal(
     (about.match(/<g(?=[^>]*\bclass="travel-map-route")(?=[^>]*\bdata-emphasis="idle")[^>]*>/g) ?? []).length,
     travelData.counts.routes,
@@ -437,7 +431,7 @@ test("renders a distinct public-safe About system before Experience", async () =
     .map((match) => match[1])
     .sort();
   assert.deepEqual(renderedFlagCodes, generatedCountryCodes);
-  assert.equal(renderedFlagCodes.length, 9);
+  assert.equal(renderedFlagCodes.length, travelData.counts.countries);
   assert.doesNotMatch(about, /data-filter-value="all"|Reset view/);
   assert.equal(
     (about.match(/<li(?=[^>]*\bdata-country-code="[^"]+")(?=[^>]*\bdata-selected="true")[^>]*>/g) ?? []).length,
@@ -486,30 +480,22 @@ test("renders a distinct public-safe About system before Experience", async () =
     about,
     /AboutContextCompiler|about-particle|<canvas\b|\brole="tab(?:list|panel)?"|about-stage-|aria-selected=/,
   );
-  assert.doesNotMatch(about, /ByteDance|Alibaba|Senior|Jaxon Hu|Hu Jiaxing|Nanyang|Southeast/i);
+  assert.doesNotMatch(about, /Senior|Hu Jiaxing/i);
   assert.doesNotMatch(html, /VIEW EXPERIENCE/);
 });
 
-test("renders a terminal-free pixel portrait hero and defers organization logos", async () => {
+test("renders a progressively enhanced flight globe and defers organization logos", async () => {
   const response = await render();
   const html = await response.text();
   const heroStart = html.indexOf('id="hero"');
   const aboutStart = html.indexOf('id="about"');
   const hero = html.slice(heroStart, aboutStart);
 
-  assert.match(hero, /class="hero-pixel-portrait"/);
-  assert.match(hero, /class="hero-portrait-frame"/);
-  assert.match(
-    hero,
-    /<img(?=[^>]*class="hero-portrait-fallback")(?=[^>]*src="\/assets\/jaxon-sea-portrait\.webp")(?=[^>]*width="840")(?=[^>]*height="840")(?=[^>]*fetchPriority="high")[^>]*>/,
-  );
-  assert.match(
-    hero,
-    /<canvas(?=[^>]*class="hero-pixel-canvas")(?=[^>]*aria-label="Pixelated portrait of Jaxon facing the sea at dusk")(?=[^>]*role="img")[^>]*>/,
-  );
-  assert.doesNotMatch(hero, /hero-terminal|agentctl|BUILD READY|<animate\b/i);
-  assert.doesNotMatch(hero, /hero-signal-(?:graphic|path|node|svg)/);
-  assert.doesNotMatch(html, /hero-processor-field-optimized\.webp/);
+  assert.match(hero, /class="atlas-frame"/);
+  assert.match(hero, /<img(?=[^>]*class="atlas-poster")(?=[^>]*src="\/assets\/atlas-poster\.webp")(?=[^>]*width="960")(?=[^>]*height="960")(?=[^>]*fetchPriority="high")[^>]*>/);
+  assert.match(hero, /<canvas(?=[^>]*class="atlas-globe")(?=[^>]*aria-label="Rotate the flight globe")(?=[^>]*role="slider")[^>]*>/);
+  assert.match(hero, /aria-label="Next route" disabled/);
+  assert.doesNotMatch(hero, /hero-terminal|hero-pixel|DISTORT|jaxon-sea-portrait/i);
 
   for (const src of [
     "logo-bytedance-color.svg",
@@ -533,7 +519,7 @@ test("renders all public portfolio copy in English", async () => {
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
 
   assert.match(html, /<html lang="en">/);
-  assert.match(html, /Explore context/);
+  assert.match(html, /My story/);
   assert.match(html, /<h3>ByteDance<\/h3>/);
   assert.match(html, /<p>Senior AI Engineer<\/p>/);
   assert.match(
@@ -557,7 +543,7 @@ test("renders all public portfolio copy in English", async () => {
   assert.doesNotMatch(page, /experience-date|dateTime:\s*"202[235]-|dateTime="(?:2020|2016)-/);
   assert.match(
     html,
-    /For project collaborations, technical consulting, or career opportunities, feel free to reach out\./,
+    /Whether it’s about AI, travel, or just something interesting, I’d love to hear from you\./,
   );
   assert.doesNotMatch(html, /For research discussion or technical collaboration/);
   assert.doesNotMatch(html, /[\u3400-\u9fff]/);
@@ -574,7 +560,7 @@ test("groups both Alibaba organizations under one company heading", async () => 
   assert.match(html, /<h3 id="alibaba-group-title">Alibaba<\/h3>/);
   assert.match(
     html,
-    /<div class="experience-group-heading"><div class="experience-entry-copy"><h3 id="alibaba-group-title">Alibaba<\/h3><p>Machine Learning Engineer<\/p><\/div><img class="experience-brand-logo experience-brand-logo--alibaba" src="\/assets\/logo-alibaba-color\.svg" alt="" width="16" height="16" loading="lazy" aria-hidden="true"\/><\/div>/,
+    /<div class="experience-group-heading"><div class="experience-entry-copy"><h3 id="alibaba-group-title">Alibaba<\/h3><p>Machine Learning Engineer<\/p><p class="experience-note">[^<]+<\/p><\/div><img class="experience-brand-logo experience-brand-logo--alibaba" src="\/assets\/logo-alibaba-color\.svg" alt="" width="16" height="16" loading="lazy" aria-hidden="true"\/><\/div>/,
   );
   assert.match(
     html,
@@ -647,26 +633,14 @@ test("keeps the hero private, English-only, and decoupled from paper topics", as
   const heroEnd = page.indexOf('<section\n          className="section about');
   assert.ok(heroStart >= 0 && heroEnd > heroStart);
 
-  const hero = page.slice(heroStart, heroEnd);
-  assert.match(hero, /JAXON/);
-  assert.match(
-    hero,
-    /<p className="hero-positioning">AI systems, made inspectable\.<\/p>/,
-  );
-  assert.doesNotMatch(
-    hero,
-    /AI ALGORITHM ENGINEER|The body achieves what the mind believes|Turning model capability|Models, tools, and decisions connected|View research|TextType/,
-  );
-  assert.match(hero, /HeroPixelPortrait/);
-  assert.ok(
-    hero.indexOf('className="hero-name"')
-      < hero.indexOf('className="hero-positioning"')
-      && hero.indexOf('className="hero-positioning"')
-        < hero.indexOf("<HeroPixelPortrait />")
-      && hero.indexOf("<HeroPixelPortrait />")
-        < hero.indexOf('className="hero-actions"'),
-    "mobile source order should remain JAXON, positioning, portrait, then CTA",
-  );
+  const hero = await readFile(new URL("../app/components/FlightAtlas.tsx", import.meta.url), "utf8");
+  assert.match(page.slice(heroStart, heroEnd), /<FlightAtlas>/);
+  assert.match(hero, /Flight atlas/);
+  assert.match(hero, /travelData.counts.airports/);
+  assert.match(hero, /travelData.counts.routes/);
+  assert.doesNotMatch(hero, /flighty\.csv|data\/private|booking|passenger/i);
+  assert.ok(hero.indexOf('className="atlas-index"') < hero.indexOf('className="atlas-frame"'));
+  assert.ok(hero.indexOf('className="atlas-frame"') < hero.indexOf('className="atlas-route"'));
   assert.doesNotMatch(hero, /HeroTerminal|hero-terminal|agentctl|CLI/);
   assert.doesNotMatch(hero, /HeroSignalGraphic|hero-signal-/);
   assert.doesNotMatch(hero, /hero-processor-field-optimized\.webp/);
@@ -757,23 +731,19 @@ test("defines semantic visual tokens and safe-area-aware dark theming", async ()
   );
   assert.match(
     css,
-    /\.site-header\s*\{[^}]*top:\s*max\(14px,\s*env\(safe-area-inset-top\)\);[^}]*right:\s*var\(--layout-inline-end\);[^}]*left:\s*var\(--layout-inline-start\);/s,
+    /\.site-header\s*\{[^}]*top:\s*max\(14px,\s*env\(safe-area-inset-top\)\);[^}]*right:\s*max\(var\(--atlas-edge\), env\(safe-area-inset-right\)\);[^}]*left:\s*max\(var\(--atlas-edge\), env\(safe-area-inset-left\)\);/s,
   );
   assert.match(
     css,
     /\.skip-link\s*\{[^}]*top:\s*max\(8px,\s*env\(safe-area-inset-top\)\);[^}]*left:\s*max\(8px,\s*env\(safe-area-inset-left\)\);/s,
   );
-  assert.match(
-    feedbackRule,
-    /top:\s*calc\(\s*var\(--nav-height\)\s*\+\s*max\(1rem,\s*env\(safe-area-inset-top\)\)\s*\+\s*\.5rem\s*\)/s,
-  );
-  assert.match(feedbackRule, /right:\s*max\(\.75rem,\s*env\(safe-area-inset-right\)\)/);
-  assert.match(feedbackRule, /left:\s*max\(\.75rem,\s*env\(safe-area-inset-left\)\)/);
+  assert.match(feedbackRule, /position:\s*absolute/);
+  assert.match(feedbackRule, /inset:\s*\.75rem \.75rem auto/);
 
   for (const [selector, token] of [
-    [".site-header", "--surface-header"],
+    [".site-header[data-scrolled], .site-header:has(~ .not-found)", "--surface-header"],
     [".paper-link", "--color-accent"],
-    [".hero-portrait-frame", "--color-background"],
+    [".atlas-frame", "--color-background"],
     [".contact-socials a", "--color-foreground"],
     [".mobile-load-feedback", "--surface-feedback"],
   ]) {

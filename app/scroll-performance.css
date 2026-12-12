@@ -5,7 +5,7 @@
 
 /* The canvas owns its runtime visibility observer; this removes its pointer
    surface immediately when the shared section observer marks Hero offscreen. */
-#hero[data-section-visible="false"] .hero-pixel-portrait {
+#hero[data-section-visible="false"] .atlas-globe {
   pointer-events: none;
 }
 

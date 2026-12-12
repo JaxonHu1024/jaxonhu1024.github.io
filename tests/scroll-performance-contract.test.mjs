@@ -12,29 +12,16 @@ test("wires the hero CTA to About through cancellable navigation without client-
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   const packageJson = await readFile(new URL("../package.json", import.meta.url), "utf8");
 
-  assert.match(page, /className="signal-button hero-cta" href="#about"/);
-  assert.match(page, /className="hero-cta-label">Explore context<\/span>/);
-  assert.match(
-    page,
-    /className="hero-positioning">AI systems, made inspectable\.<\/p>/,
-  );
-  assert.doesNotMatch(page, /signal-button-arrow|↘/);
-  assert.doesNotMatch(css, /signal-button-arrow/);
-  assert.match(page, /className="hero-cta-border" aria-hidden="true"/);
-  assert.match(page, /className="hero-cta-border-signal"/);
-  assert.match(controller, /a\.hero-cta\[href\^=['"]#['"]\]/);
+  const atlas = await readFile(new URL("../app/components/FlightAtlas.tsx", import.meta.url), "utf8");
+  assert.match(atlas, /\["about", "My story"\]/);
+  assert.match(atlas, /href="#travel" data-route-link=/);
+  assert.match(controller, /#hero a\[href\^=['"]#['"]\]/);
   assert.match(controller, /createHashNavigation/);
   assert.match(layout, /<HeroInteractionController \/>/);
   assert.doesNotMatch(page, /^"use client";/);
-  assert.match(css, /@keyframes\s+hero-cta-border-travel/);
-  assert.match(
-    css,
-    /#hero\[data-section-visible="false"\] \.hero-cta-border-signal,[\s\S]*?html\[data-page-active="false"\] \.hero-cta-border-signal[\s\S]*?animation-play-state:\s*paused/,
-  );
-  assert.match(
-    css,
-    /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.hero-cta-border-signal\s*\{[\s\S]*?animation:\s*none !important/,
-  );
+  assert.match(css, /@keyframes\s+atlas-flight/);
+  assert.match(css, /#hero\[data-section-visible="false"\] \.atlas-plane,[\s\S]*?html\[data-page-active="false"\] \.atlas-plane[\s\S]*?animation-play-state:\s*paused/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.atlas-plane\s*\{[\s\S]*?animation:\s*none !important/);
   assert.doesNotMatch(packageJson, /["'](?:motion|framer-motion)["']/);
 });
 
@@ -72,8 +59,8 @@ test("keeps the Context path static-first and progressively enhances travel filt
 
   assert.doesNotMatch(page, /^"use client";/);
   assert.doesNotMatch(page, /AboutContextCompiler|AboutParticleField|about-particle|<canvas\b/);
-  assert.match(page, /<div className="about-layout reveal">/);
-  assert.match(page, /<header className="about-copy">/);
+  assert.match(page, /<div className="about-layout">/);
+  assert.match(page, /<header className="about-copy reveal">/);
   assert.match(page, /<section className="about-working-loop" aria-labelledby="about-loop-title">/);
   assert.match(page, /<ol className="about-loop-list">/);
   assert.match(page, /className="about-loop-step"/);
@@ -81,15 +68,16 @@ test("keeps the Context path static-first and progressively enhances travel filt
   assert.equal((page.match(/label: "(?:FRAME|CONNECT|OBSERVE|VERIFY)"/g) ?? []).length, 4);
   assert.match(
     page,
-    /I&apos;m Jaxon\. I build agents and multimodal systems whose behavior[\s\S]*?can be observed, tested, and improved\./,
+    /I’m Jaxon\. I studied engineering in Nanjing and Singapore/,
   );
   assert.doesNotMatch(page, /aboutFocus|about-context|label: "Focus"/);
   assert.doesNotMatch(page, /Current threads|Core belief|YIELDS/);
   assert.ok(
-    page.indexOf('<header className="about-copy">') < page.indexOf("<TravelMap />")
-      && page.indexOf("<TravelMap />")
-        < page.indexOf('<section className="about-working-loop"'),
-    "introduction, travel map, and working loop should retain their reading order",
+    page.indexOf('<header className="about-copy reveal">')
+      < page.indexOf("<TravelMap />")
+      && page.indexOf("<TravelMap />") < page.indexOf('className="experience-log"')
+      && page.indexOf('className="experience-log"') < page.indexOf('<section className="about-working-loop"'),
+    "the personal introduction and travel should precede work and the working loop",
   );
   assert.match(travelMap, /^"use client";/);
   assert.doesNotMatch(signalHeading, /^"use client";/);
@@ -106,7 +94,7 @@ test("keeps the Context path static-first and progressively enhances travel filt
   assert.match(travelMap, /role="img"/);
   assert.match(travelMap, /href="\/assets\/travel-world-solid\.svg"/);
   assert.match(travelMap, /preserveAspectRatio="xMidYMid meet"/);
-  assert.match(travelMap, /WIDE_MAP_ASPECT_RATIO = 3 \/ 2/);
+  assert.match(travelMap, /WIDE_MAP_ASPECT_RATIO = 2/);
   assert.match(travelMap, /MOBILE_MAP_ASPECT_RATIO = 6 \/ 5/);
   assert.match(
     travelMap,
@@ -119,7 +107,7 @@ test("keeps the Context path static-first and progressively enhances travel filt
   assert.match(travelMap, /data-map-view=/);
   assert.match(travelMap, /Math\.abs\(horizontalDistance\) <= MAP_WIDTH \/ 2/);
   assert.match(travelMap, /travelData\.routes\.map\(\(route\) =>/);
-  assert.match(travelMap, /data-route-key=\{routeKey\}/);
+  assert.match(travelMap, /data-route-key=\{key\}/);
   assert.match(travelMap, /data-route-direction=\{route\.bidirectional \? "both" : "one-way"\}/);
   assert.match(travelMap, /className="travel-map-dock"/);
   assert.match(travelMap, /aria-label="Flight footprint controls"/);
@@ -132,25 +120,20 @@ test("keeps the Context path static-first and progressively enhances travel filt
   assert.match(travelMap, /aria-pressed=\{isSelected\}/);
   assert.match(travelMap, /aria-controls="travel-map-canvas"/);
   assert.match(travelMap, /onClick=\{\(\) => toggleCountry\(country\.code\)\}/);
-  assert.match(
-    travelMap,
-    /const toggleCountry = \(countryCode: string\) => \{[\s\S]*?setSelectedCountryCode\(\(current\) => current === countryCode \? null : countryCode\);[\s\S]*?\};/,
-  );
-  assert.match(
-    travelMap,
-    /const handleDockKeyDown = \(event: KeyboardEvent<HTMLDivElement>\) => \{[\s\S]*?if \(event\.key !== "Escape" \|\| selectedCountryCode === null\) return;[\s\S]*?event\.preventDefault\(\);[\s\S]*?setSelectedCountryCode\(null\);[\s\S]*?\};/,
-  );
+  assert.match(travelMap, /onClick=\{resetMap\}>Reset map/);
+  assert.match(travelMap, /event.key === "Escape" && filtered/);
+  assert.match(travelMap, /onClick=\{pickOnMap\}/);
   assert.match(travelMap, /data-emphasis=/);
   assert.match(travelMap, /className="travel-map-flag-icon"/);
   assert.match(travelMap, /className="travel-map-region-code"/);
   assert.match(travelMap, /className="travel-map-country-name"/);
-  assert.match(travelMap, /Build-time aggregate\. Exact itinerary details are omitted\./);
+  assert.match(travelMap, /Aggregated routes · itinerary details kept private/);
   assert.doesNotMatch(travelMap, /travel-map-flag-tooltip/);
   assert.doesNotMatch(travelMap, /Flight segments|Airports reached|travel-map-distance|formatDistance/);
   assert.doesNotMatch(css, /\.travel-map-distance/);
   assert.match(
     css,
-    /\.travel-map-flags\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:\s*repeat\(9,/,
+    /\.travel-map-flags\s*\{[^}]*display:\s*grid;[^}]*grid-auto-flow:\s*column;[^}]*grid-auto-columns:\s*minmax\(0, 1fr\)/,
   );
   assert.match(
     css,
@@ -327,21 +310,10 @@ test("research motion honors its intersection-ratio visibility threshold", async
   assert.doesNotMatch(paperVisual, /radial-gradient/);
 });
 
-test("keeps portrait motion cheap and the Experience guide fully static", async () => {
+test("keeps globe motion bounded and the Experience guide fully static", async () => {
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-  const pixelCanvas = await readFile(
-    new URL("../app/components/PixelatedCanvas.tsx", import.meta.url),
-    "utf8",
-  );
-  const pixelCanvasRuntime = await readFile(
-    new URL("../app/components/usePixelatedCanvas.ts", import.meta.url),
-    "utf8",
-  );
-  const pixelCanvasRenderer = await readFile(
-    new URL("../app/components/pixelated-canvas-renderer.ts", import.meta.url),
-    "utf8",
-  );
+  const globe = await readFile(new URL("../app/lib/globe.ts", import.meta.url), "utf8");
   const controller = await readFile(
     new URL("../app/components/HeroInteractionController.tsx", import.meta.url),
     "utf8",
@@ -350,30 +322,17 @@ test("keeps portrait motion cheap and the Experience guide fully static", async 
     new URL("../app/scroll-performance.css", import.meta.url),
     "utf8",
   );
-  const portraitCanvas = css.match(
-    /\.hero-pixel-canvas\s*\{[^}]*touch-action:\s*pan-y pinch-zoom[^}]*\}/s,
-  )?.[0] ?? "";
-
-  assert.match(portraitCanvas, /touch-action:\s*pan-y pinch-zoom/);
-  assert.doesNotMatch(css, /hero-terminal|agentctl|@keyframes\s+hero-terminal/);
-  assert.match(pixelCanvas, /usePixelatedCanvas\(\{ \.\.\.props, canvasRef \}\)/);
-  assert.match(pixelCanvasRuntime, /new IntersectionObserver/);
-  assert.match(pixelCanvasRuntime, /document\.addEventListener\("visibilitychange"/);
-  assert.match(pixelCanvasRuntime, /event\.pointerType === "touch" && touchHandle !== null/);
-  assert.match(pixelCanvasRuntime, /touchHandle\?\.setPointerCapture\(event\.pointerId\)/);
-  assert.match(pixelCanvasRuntime, /touchHandle\?\.addEventListener\("pointercancel"/);
-  assert.match(pixelCanvasRuntime, /touchHandle\?\.addEventListener\("lostpointercapture"/);
-  assert.match(pixelCanvasRuntime, /touchHandle\?\.removeEventListener\("pointercancel"/);
-  assert.match(pixelCanvasRuntime, /touchHandle\?\.removeEventListener\("lostpointercapture"/);
-  assert.match(css, /\.hero-portrait-touch-handle\s*\{[^}]*min-height:\s*44px[^}]*touch-action:\s*none/s);
-  assert.match(pixelCanvasRuntime, /new ResizeObserver/);
-  assert.match(pixelCanvasRuntime, /function timeAdjustedFactor/);
-  assert.match(pixelCanvasRuntime, /createPixelatedCanvasRenderer\(\{/);
-  assert.match(pixelCanvasRenderer, /Math\.min\(window\.devicePixelRatio \|\| 1, 2\)/);
-  assert.match(pixelCanvasRenderer, /const nextBaseLayer = document\.createElement\("canvas"\)/);
-  assert.match(pixelCanvasRenderer, /context\.drawImage\(\s*baseLayer/s);
-  assert.match(pixelCanvasRenderer, /sample\.drop \? 1 - influence : 1/);
-  assert.doesNotMatch(pixelCanvasRenderer, /if \(sample\.drop \|\| sample\.a <= 0\)/);
+  assert.match(css, /\.atlas-globe\s*\{[^}]*touch-action:\s*pan-y pinch-zoom/);
+  assert.match(globe, /new IntersectionObserver/);
+  assert.match(globe, /new ResizeObserver/);
+  assert.match(globe, /document\.addEventListener\("visibilitychange"/);
+  assert.match(globe, /canvas\.setPointerCapture\(event\.pointerId\)/);
+  for (const name of ["pointercancel", "lostpointercapture", "pointerup", "pointermove"]) {
+    assert.ok(globe.includes('addEventListener("' + name + '"'));
+    assert.ok(globe.includes('removeEventListener("' + name + '"'));
+  }
+  assert.match(globe, /Math\.min\(2, devicePixelRatio\)/);
+  assert.doesNotMatch(globe, /setInterval/);
   assert.match(page, /<div className="experience-log">/);
   assert.doesNotMatch(`${page}\n${css}\n${controller}`, /experience-scan-(?:track|fill|cursor)/);
   assert.doesNotMatch(
@@ -395,56 +354,24 @@ test("keeps portrait motion cheap and the Experience guide fully static", async 
   assert.doesNotMatch(css, /trace-out|outbound-packet|--packet-travel/);
 });
 
-test("pixel portrait image callbacks cannot mutate an unmounted canvas", async () => {
-  const pixelCanvas = await readFile(
-    new URL("../app/components/usePixelatedCanvas.ts", import.meta.url),
-    "utf8",
-  );
-
-  assert.match(pixelCanvas, /image\.onerror = \(\) => \{\s*if \(cancelled\) return;/);
-  assert.match(
-    pixelCanvas,
-    /return \(\) => \{\s*cancelled = true;\s*image\.onload = null;\s*image\.onerror = null;/,
-  );
+test("globe teardown cancels pending texture decoding, drawing and observers", async () => {
+  const globe = await readFile(new URL("../app/lib/globe.ts", import.meta.url), "utf8");
+  assert.match(globe, /texture\.onload = texture\.onerror = null/);
+  assert.match(globe, /cancelAnimationFrame\(frame\)/);
+  assert.match(globe, /observer\.disconnect\(\)/);
+  assert.match(globe, /resize\.disconnect\(\)/);
 });
 
-test("renders the Aceternity pixel portrait and removes the signal and CLI implementations", async () => {
-  const pixelCanvas = await readFile(
-    new URL("../app/components/PixelatedCanvas.tsx", import.meta.url),
-    "utf8",
-  );
-  const pixelCanvasRuntime = await readFile(
-    new URL("../app/components/usePixelatedCanvas.ts", import.meta.url),
-    "utf8",
-  );
-  const portrait = await readFile(
-    new URL("../app/components/HeroPixelPortrait.tsx", import.meta.url),
-    "utf8",
-  );
+test("the flight atlas uses the public route model and a reserved image", async () => {
+  const atlas = await readFile(new URL("../app/components/FlightAtlas.tsx", import.meta.url), "utf8");
   const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
-
-  assert.match(pixelCanvas, /^"use client";/);
-  assert.match(pixelCanvas, /export function PixelatedCanvas/);
-  assert.match(pixelCanvasRuntime, /requestAnimationFrame/);
-  assert.match(pixelCanvasRuntime, /prefers-reduced-motion: reduce/);
-  assert.doesNotMatch(pixelCanvasRuntime, /setInterval|<animate/);
-  assert.match(portrait, /\/assets\/jaxon-sea-portrait\.webp/);
-  assert.match(portrait, /<PixelatedCanvas/);
-  assert.match(portrait, /width="840"/);
-  assert.match(portrait, /height="840"/);
-  assert.match(portrait, /fetchPriority="high"/);
-  assert.match(portrait, /maxFps=\{60\}/);
-  assert.match(page, /<HeroPixelPortrait \/>/);
-  assert.ok(
-    page.indexOf('className="hero-name"')
-      < page.indexOf('className="hero-positioning"')
-      && page.indexOf('className="hero-positioning"')
-        < page.indexOf("<HeroPixelPortrait />")
-      && page.indexOf("<HeroPixelPortrait />")
-        < page.indexOf('className="hero-actions"'),
-    "positioning line and portrait should lead into the CTA in source order",
-  );
+  assert.match(atlas, /rankedRoutes\[index\]/);
+  assert.match(atlas, /width="960"/);
+  assert.match(atlas, /height="960"/);
+  assert.match(atlas, /fetchPriority="high"/);
+  assert.match(page, /<FlightAtlas>/);
+  assert.doesNotMatch(page, /PixelatedCanvas|HeroPixelPortrait/);
   assert.doesNotMatch(page, /HeroSignalGraphic|hero-signal-graphic/);
   assert.doesNotMatch(page, /HeroTerminal|hero-terminal|agentctl|CLI/);
   assert.match(css, /--background:\s*#05070b/);
@@ -452,7 +379,7 @@ test("renders the Aceternity pixel portrait and removes the signal and CLI imple
   assert.match(css, /--mint:\s*#4ff7d5/);
   assert.match(css, /--violet:\s*#8a72ff/);
   assert.match(css, /--coral:\s*#ff6b57/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.hero-pixel-canvas/s);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.atlas-plane/s);
   for (const removedComponent of ["HeroSignalGraphic.tsx", "HeroTerminal.tsx"]) {
     await assert.rejects(
       readFile(new URL(`../app/components/${removedComponent}`, import.meta.url), "utf8"),

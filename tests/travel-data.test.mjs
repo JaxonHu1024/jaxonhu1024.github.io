@@ -181,6 +181,19 @@ test("Flighty import fails closed for unknown IATA codes", () => {
   );
 });
 
+test("repeated flights in either direction count as one airport pair", () => {
+  for (const directions of [["AAA", "AAA"], ["BBB", "BBB"], ["AAA", "BBB", "AAA", "BBB"]]) {
+    const rows = directions.map(from => [
+      "2024-01-01", "", "", from, from === "AAA" ? "BBB" : "AAA", "", "", "false", "", "", "", "", "",
+    ]);
+    const result = createTravelData(flightyCsv(rows), CATALOG, TEST_OPTIONS);
+    assert.equal(result.counts.routes, 1);
+    assert.deepEqual(result.routes, [{
+      from: "AAA", to: "BBB", count: rows.length, bidirectional: new Set(directions).size === 2,
+    }]);
+  }
+});
+
 test("Flighty import rejects calendar-invalid dates", () => {
   const csv = flightyCsv([
     ["2024-02-30", "", "", "AAA", "BBB", "", "", "false", "", "", "", "", ""],

@@ -25,6 +25,18 @@ const generatedCountries = [...new Map(
 before(setupReleaseHarness);
 after(teardownReleaseHarness);
 
+async function openStaticMenu(page) {
+  const summary = page.locator(".nav-disclosure summary");
+  assert.equal(await summary.isVisible(), true);
+  assert.equal(await page.locator("#primary-navigation").isVisible(), false);
+  assert.equal(await page.locator("#hero-title").evaluate(title => {
+    const rect = title.getBoundingClientRect();
+    return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === title;
+  }), true, "the fallback menu must not cover the name");
+  await summary.click();
+  assert.equal(await page.locator("#primary-navigation").isVisible(), true);
+}
+
 test("slow narrow loads show delayed feedback until assets finish", { timeout: 45_000 }, async () => {
   for (const viewport of [
     { width: 360, height: 800 },
@@ -239,14 +251,14 @@ test("decorative image failures do not interrupt core content", { timeout: 15_00
   }
 });
 
-test("critical portrait failures expose an accessible persistent error state", { timeout: 15_000 }, async () => {
+test("critical globe failures expose an accessible persistent error state", { timeout: 15_000 }, async () => {
   const { context, page } = await createReleasePageSession(browser, {
     viewport: { width: 390, height: 844 },
   });
 
   try {
     await context.route(
-      "**/assets/jaxon-sea-portrait.webp",
+      "**/assets/atlas-poster.webp",
       (route) => route.abort("failed"),
     );
     await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
@@ -273,12 +285,74 @@ test("critical portrait failures expose an accessible persistent error state", {
   }
 });
 
+test("an unavailable globe texture keeps the poster and route explorer usable", { timeout: 10_000 }, async () => {
+  const { context, page } = await createReleasePageSession(browser, {
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    await page.route("**/assets/atlas-surface.webp", route => route.abort("failed"));
+    await page.goto(origin);
+    await page.locator('.atlas-globe[data-globe-ready="error"]').waitFor({ state: "attached" });
+    assert.equal(await page.locator(".atlas-poster").evaluate(image => image.naturalWidth), 960);
+    assert.equal(await page.locator(".atlas-drag").isVisible(), false);
+    assert.equal(await page.locator(".atlas-static").isVisible(), true);
+    assert.equal(await page.locator(".atlas-globe").getAttribute("tabindex"), "-1");
+    await page.getByRole("button", { name: "Next route" }).click();
+    const route = await page.locator(".atlas-map-link").getAttribute("data-route-link");
+    await page.locator(".atlas-map-link").click();
+    await page.waitForFunction(() => location.hash === "#travel");
+    assert.equal(await page.getByLabel("Explore a route").inputValue(), route);
+  } finally {
+    await context.close();
+  }
+});
+
+test("the relief view can be cancelled, retried and restored without losing the route", { timeout: 12_000 }, async () => {
+  const { context, page } = await createReleasePageSession(browser, {
+    viewport: { width: 390, height: 844 }, reducedMotion: "reduce", hasTouch: true, isMobile: true,
+  });
+  const requested = deferred();
+  const release = deferred();
+  try {
+    const pattern = "**/assets/atlas-relief.webp";
+    await page.route(pattern, async request => {
+      requested.resolve();
+      await release.promise;
+      await request.abort("failed");
+    });
+    await page.goto(origin);
+    const toggle = page.locator(".atlas-switch");
+    const link = page.locator(".atlas-map-link");
+    const route = await link.getAttribute("data-route-link");
+    await toggle.tap();
+    await within(requested.promise, "relief texture");
+    assert.equal(await page.locator(".atlas-drag").innerText(), "Loading relief…");
+    await toggle.tap();
+    assert.equal(await toggle.innerText(), "Open map");
+    release.resolve();
+    await toggle.tap();
+    await page.getByRole("button", { name: "Retry map" }).waitFor({ timeout: 3000 });
+    await page.unroute(pattern);
+    await toggle.tap();
+    await page.getByRole("button", { name: "View globe" }).waitFor({ timeout: 3000 });
+    assert.equal(await link.getAttribute("data-route-link"), route);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await toggle.tap();
+    assert.equal(await toggle.innerText(), "Open map");
+    assert.equal(await link.getAttribute("data-route-link"), route);
+  } finally {
+    release.resolve();
+    await context.close();
+  }
+});
+
 test("core content and mobile navigation remain usable without JavaScript", { timeout: 30_000 }, async () => {
   for (const viewport of [
     { width: 360, height: 800 },
     { width: 390, height: 844 },
     { width: 430, height: 932 },
     { width: 768, height: 1024 },
+    { width: 820, height: 1180 },
   ]) {
     const { context, page } = await createReleasePageSession(browser, {
       javaScriptEnabled: false,
@@ -287,10 +361,10 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
 
     try {
       await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
-
+      await openStaticMenu(page);
       const state = await page.evaluate(() => {
         const navigation = document.querySelector("#primary-navigation");
-        const portrait = document.querySelector(".hero-pixel-portrait");
+        const globe = document.querySelector(".atlas-frame");
         const feedback = document.querySelector('[data-testid="mobile-load-feedback"]');
         const coreSelectors = [
           "#hero-title",
@@ -316,7 +390,7 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
             introductionText: document.querySelector("#about .about-introduction")
               ?.textContent?.replace(/\s+/g, " ").trim() ?? "",
             loopSteps: Array.from(
-              document.querySelectorAll("#about .about-loop-step"),
+              document.querySelectorAll("#experience .about-loop-step"),
             ).map((element) => ({
               label: element.querySelector(".about-loop-label")?.textContent?.trim() ?? "",
               text: element.textContent?.replace(/\s+/g, " ").trim() ?? "",
@@ -460,7 +534,7 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
           feedbackDisplay: feedback ? getComputedStyle(feedback).display : "missing",
           hero: {
             ctaHref: document.querySelector("a.hero-cta")?.getAttribute("href") ?? null,
-            ctaText: document.querySelector("a.hero-cta")?.textContent
+            ctaText: document.querySelector("a.hero-cta .atlas-label")?.textContent
               ?.replace(/\s+/g, " ").trim() ?? "",
             positioningText: document.querySelector(".hero-positioning")
               ?.textContent?.replace(/\s+/g, " ").trim() ?? "",
@@ -485,11 +559,11 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
                 visibility: getComputedStyle(navigation).visibility,
               }
             : null,
-          portrait: portrait
+          globe: globe
             ? {
-                canvasCount: portrait.querySelectorAll(".hero-pixel-canvas").length,
+                canvasCount: globe.querySelectorAll(".atlas-globe").length,
                 fallback: (() => {
-                  const image = portrait.querySelector(".hero-portrait-fallback");
+                  const image = globe.querySelector(".atlas-poster");
                   return image ? {
                     complete: image.complete,
                     height: image.getAttribute("height"),
@@ -498,7 +572,7 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
                     width: image.getAttribute("width"),
                   } : null;
                 })(),
-                visible: getComputedStyle(portrait).visibility !== "hidden",
+                visible: getComputedStyle(globe).visibility !== "hidden",
               }
             : null,
           terminalCount: document.querySelectorAll(".hero-terminal").length,
@@ -520,15 +594,14 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
       assert.equal(state.feedbackDisplay, "none");
       assert.deepEqual(state.hero, {
         ctaHref: "#about",
-        ctaText: "Explore context",
-        positioningText: "AI systems, made inspectable.",
+        ctaText: "My story",
+        positioningText: "AI Engineer & Traveler",
       });
       assert.equal(state.about.forbiddenCount, 0);
       assert.equal(state.about.contextCount, 0);
-      assert.equal(
+      assert.match(
         state.about.introductionText,
-        "I'm Jaxon. I build agents and multimodal systems whose behavior can be observed, "
-          + "tested, and improved.",
+        /I studied engineering in Nanjing and Singapore.*AI agents and multimodal systems/,
       );
       assert.deepEqual(
         state.about.loopSteps.map(({ label }) => label),
@@ -542,14 +615,10 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
       assert.equal(state.about.travelMap.svgRole, "img");
       assert.equal(state.about.travelMap.mapId, "travel-map-canvas");
       assert.equal(state.about.travelMap.mapReady, "false");
-      assert.equal(state.about.travelMap.mapView, "world");
+      assert.equal(state.about.travelMap.mapView, "focus");
       assert.equal(state.about.travelMap.mapCanvasOpacity, 1);
-      assert.deepEqual(state.about.travelMap.loading, {
-        display: "none",
-        role: "status",
-        text: "ACQUIRING MAP SIGNAL",
-      });
-      assert.equal(state.about.travelMap.viewBox, "0 0 800 400");
+      assert.equal(state.about.travelMap.loading, null);
+      assert.notEqual(state.about.travelMap.viewBox, "0 0 800 400");
       assert.equal(state.about.travelMap.preserveAspectRatio, "xMidYMid meet");
       assert.equal(state.about.travelMap.filterActive, "false");
       assert.equal(state.about.travelMap.airportCount, generatedTravelData.counts.airports);
@@ -557,7 +626,6 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
         state.about.travelMap.airportEmphasis.every((emphasis) => emphasis === "idle"),
         true,
       );
-      assert.equal(state.about.travelMap.controlCount, 9);
       assert.equal(
         state.about.travelMap.controlCount,
         generatedTravelData.counts.countries,
@@ -569,7 +637,7 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
         assert.equal(state.about.travelMap.controlGrid?.display, "flex");
         assert.equal(state.about.travelMap.controlGrid?.flexWrap, "nowrap");
         assert.equal(state.about.travelMap.controlGrid?.singleRow, true);
-        assert.equal(state.about.travelMap.controlGrid?.columnCount, 9);
+        assert.equal(state.about.travelMap.controlGrid?.columnCount, generatedCountryCodes.length);
         assert.equal(state.about.travelMap.controlGrid?.rowCount, 1);
         assert.equal(state.about.travelMap.controlScroller?.overflowX, "auto");
         assert.equal(state.about.travelMap.controlScroller?.railMotion, "static");
@@ -592,7 +660,7 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
         });
       } else {
         assert.equal(state.about.travelMap.controlGrid?.display, "grid");
-        assert.equal(state.about.travelMap.controlGrid?.columnCount, 9);
+        assert.equal(state.about.travelMap.controlGrid?.columnCount, generatedCountryCodes.length);
         assert.equal(state.about.travelMap.controlGrid?.rowCount, 1);
         assert.equal(state.about.travelMap.controlScroller?.overflowX, "visible");
         assert.ok(
@@ -608,7 +676,7 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
         role: "group",
       });
       assert.equal(state.about.travelMap.legacySummaryCount, 0);
-      assert.equal(state.about.travelMap.filterStatus, "Map filter All signals");
+      assert.equal(state.about.travelMap.filterStatus, "Map filter All routes");
       assert.equal(
         state.about.travelMap.controls.some(({ filterValue }) => filterValue === "all"),
         false,
@@ -652,7 +720,7 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
         );
       }
       assert.equal(
-        await page.getByRole("button", { exact: true, name: "All signals" }).count(),
+        await page.getByRole("button", { exact: true, name: "All routes" }).count(),
         0,
         `${viewport.width}x${viewport.height} no-JS fallback retained the removed ALL control`,
       );
@@ -675,14 +743,14 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
           `${viewport.width}x${viewport.height} ${target.href} was clipped`,
         );
       }
-      assert.equal(state.portrait?.visible, true);
-      assert.equal(state.portrait?.canvasCount, 1);
-      assert.deepEqual(state.portrait?.fallback, {
+      assert.equal(state.globe?.visible, true);
+      assert.equal(state.globe?.canvasCount, 1);
+      assert.deepEqual(state.globe?.fallback, {
         complete: true,
-        height: "840",
-        naturalWidth: 840,
-        src: "/assets/jaxon-sea-portrait.webp",
-        width: "840",
+        height: "960",
+        naturalWidth: 960,
+        src: "/assets/atlas-poster.webp",
+        width: "960",
       });
       assert.equal(state.terminalCount, 0);
 
@@ -693,6 +761,11 @@ test("core content and mobile navigation remain usable without JavaScript", { ti
       await researchNavigationLink.click();
       await page.waitForFunction(() => location.hash === "#research");
       assert.equal(await page.locator("#research-title").isVisible(), true);
+      const titleBox = await page.locator("#research-title").boundingBox();
+      const panelBox = await page.locator("#primary-navigation").boundingBox();
+      assert.ok(titleBox.y >= panelBox.y + panelBox.height);
+      await page.locator(".nav-disclosure summary").click();
+      assert.equal(await page.locator("#primary-navigation").isVisible(), false);
     } finally {
       await context.close();
     }
@@ -747,7 +820,7 @@ test("reduced-motion mobile keeps the travel signal rail still and Dock glyphs u
     assert.equal(before.allControlCount, 0);
     assert.equal(before.motion, "reduced");
     assert.equal(before.dockProximity, "reduced");
-    assert.equal(before.filterStatus, "All signals");
+    assert.equal(before.filterStatus, "All routes");
     assert.equal(before.glyphs.length, generatedTravelData.counts.countries);
     assert.equal(before.pressedCount, 0);
     assert.equal(before.selectedCount, 0);
@@ -881,7 +954,7 @@ test("coarse-pointer touch keeps travel Dock proximity idle", { timeout: 15_000 
     })), {
       allControlCount: 0,
       controlCount: generatedTravelData.counts.countries,
-      filterStatus: "All signals",
+      filterStatus: "All routes",
       motion: "manual",
       pressedCount: 0,
       selectedCount: 0,
@@ -937,7 +1010,7 @@ test("coarse-pointer touch keeps travel Dock proximity idle", { timeout: 15_000 
       && document.querySelector('[data-country-code="CN"] .travel-map-flag-button')
         ?.getAttribute("aria-pressed") === "false"
       && document.querySelector(".travel-map-filter-status strong")
-        ?.textContent?.trim() === "All signals"
+        ?.textContent?.trim() === "All routes"
       && Array.from(document.querySelectorAll(".travel-map-airport, .travel-map-route"))
         .every((element) => element.getAttribute("data-emphasis") === "idle")
     ));
@@ -976,6 +1049,7 @@ test("mobile navigation stays usable when its enhancement never hydrates", { tim
     await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
     await page.waitForTimeout(350);
 
+    await openStaticMenu(page);
     const fallback = await page.evaluate(() => {
       const header = document.querySelector(".site-header");
       if (!header) {
@@ -1022,7 +1096,7 @@ test("mobile navigation stays usable when its enhancement never hydrates", { tim
     });
     assert.deepEqual(
       fallback.targets.map(({ href }) => href),
-      ["#about", "#experience", "#foundations", "#research", "#contact"],
+      ["#about", "#travel", "#experience", "#foundations", "#research", "#contact"],
     );
     assert.equal(
       fallback.targets.every(({ height, width }) => height >= 44 && width >= 44),
@@ -1037,7 +1111,7 @@ test("mobile navigation stays usable when its enhancement never hydrates", { tim
   }
 });
 
-test("mobile travel map masks its fallback camera until enhancement is ready", { timeout: 15_000 }, async () => {
+test("mobile travel map stays visible when enhancement stalls", { timeout: 15_000 }, async () => {
   const { context, page } = await createReleasePageSession(browser, {
     viewport: { width: 390, height: 844 },
   });
@@ -1062,8 +1136,6 @@ test("mobile travel map masks its fallback camera until enhancement is ready", {
       const controls = Array.from(figure.querySelectorAll(".travel-map-flags > li"));
       const loading = figure.querySelector(".travel-map-loading");
       const rail = figure.querySelector(".travel-map-flags-scroll");
-      const viewport = figure.querySelector(".travel-map-viewport")?.getBoundingClientRect();
-      const loadingRect = loading?.getBoundingClientRect();
 
       return {
         allControlCount: figure.querySelectorAll('[data-filter-value="all"]').length,
@@ -1084,14 +1156,7 @@ test("mobile travel map masks its fallback camera until enhancement is ready", {
           role: loading.getAttribute("role"),
           text: loading.textContent?.trim() ?? "",
         } : null,
-        loadingFillsViewport: Boolean(
-          viewport
-          && loadingRect
-          && Math.abs(viewport.left - loadingRect.left) <= 1
-          && Math.abs(viewport.top - loadingRect.top) <= 1
-          && Math.abs(viewport.width - loadingRect.width) <= 2
-          && Math.abs(viewport.height - loadingRect.height) <= 2
-        ),
+        renderedRoutes: canvas.querySelectorAll(".travel-map-route").length,
         mapReady: figure.getAttribute("data-map-ready"),
         mapView: canvas?.getAttribute("data-map-view") ?? null,
         pressedCount: figure.querySelectorAll('[aria-pressed="true"]').length,
@@ -1115,16 +1180,12 @@ test("mobile travel map masks its fallback camera until enhancement is ready", {
     assert.equal(fallback.controlCount, generatedTravelData.counts.countries);
     assert.equal(fallback.controlsDisabled, true);
     assert.equal(fallback.filterActive, "false");
-    assert.equal(fallback.filterStatus, "All signals");
+    assert.equal(fallback.filterStatus, "All routes");
     assert.equal(fallback.mapReady, "false");
-    assert.equal(fallback.mapView, "world");
-    assert.equal(fallback.canvasOpacity, 0);
-    assert.deepEqual(fallback.loading, {
-      display: "grid",
-      role: "status",
-      text: "ACQUIRING MAP SIGNAL",
-    });
-    assert.equal(fallback.loadingFillsViewport, true);
+    assert.equal(fallback.mapView, "focus");
+    assert.equal(fallback.canvasOpacity, 1);
+    assert.equal(fallback.loading, null);
+    assert.equal(fallback.renderedRoutes, generatedTravelData.counts.routes);
     assert.equal(fallback.pressedCount, 0);
     assert.equal(fallback.railHasHorizontalOverflow, true);
     assert.equal(fallback.railMotion, "static");
@@ -1273,14 +1334,13 @@ test("page background state pauses remaining ambient loops", { timeout: 10_000 }
     });
     await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
     await page.waitForFunction(() => document.documentElement.dataset.pageActive === "true");
-    await page.locator("#contact").evaluate((element) => {
-      element.scrollIntoView({ block: "center" });
-    });
+    assert.equal(await page.locator(".contact-marquee-track").count(), 0);
     await page.waitForFunction(() => (
-      document.querySelector("#contact")?.getAttribute("data-section-visible") === "true"
+      document.querySelector("#hero")?.getAttribute("data-section-visible") === "true"
+      && document.querySelector('.atlas-globe[data-motion="idle"]')
     ));
     assert.equal(
-      await page.locator(".contact-marquee-track").evaluate(
+      await page.locator(".atlas-plane").evaluate(
         (element) => getComputedStyle(element).animationPlayState,
       ),
       "running",
@@ -1289,16 +1349,16 @@ test("page background state pauses remaining ambient loops", { timeout: 10_000 }
     await page.evaluate(() => window.__setDocumentHidden(true));
     await page.waitForFunction(() => document.documentElement.dataset.pageActive === "false");
     assert.equal(
-      await page.locator(".contact-marquee-track").evaluate(
+      await page.locator(".atlas-plane").evaluate(
         (element) => getComputedStyle(element).animationPlayState,
       ),
       "paused",
     );
 
     await page.evaluate(() => window.__setDocumentHidden(false));
-    await page.waitForFunction(() => document.documentElement.dataset.pageActive === "true");
+    await page.waitForFunction(() => document.documentElement.dataset.pageActive === "true" && document.querySelector('.atlas-globe[data-motion="idle"]'));
     assert.equal(
-      await page.locator(".contact-marquee-track").evaluate(
+      await page.locator(".atlas-plane").evaluate(
         (element) => getComputedStyle(element).animationPlayState,
       ),
       "running",
@@ -1378,18 +1438,27 @@ test("experience guide stays static while keyboard focus remains responsive", { 
     await contact.scrollIntoViewIfNeeded();
     await contact.focus();
     await page.keyboard.press("Tab");
-    const email = page.locator(".contact-socials a").first();
-    await page.waitForFunction(() => {
-      const link = document.querySelector(".contact-socials a");
+    assert.equal(
+      await page.locator(".contact-primary a").evaluate((element) => document.activeElement === element),
+      true,
+    );
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(".copy-email").evaluate(element => document.activeElement === element), true);
+    await page.keyboard.press("Tab");
+    const githubSelector = '.contact-socials a[href="https://github.com/JaxonHu1024"]';
+    const github = page.locator(githubSelector);
+    assert.equal(await github.locator(".endpoint-icon").isVisible(), true);
+    await page.waitForFunction((selector) => {
+      const link = document.querySelector(selector);
       return document.activeElement === link
         && Number.parseFloat(getComputedStyle(link, "::before").opacity) > 0.5;
-    });
-    await email.evaluate(async (element) => {
+    }, githubSelector);
+    await github.evaluate(async (element) => {
       await Promise.allSettled(
         element.getAnimations({ subtree: true }).map((animation) => animation.finished),
       );
     });
-    const focusState = await email.evaluate((element) => ({
+    const focusState = await github.evaluate((element) => ({
       afterOpacity: Number.parseFloat(getComputedStyle(element, "::after").opacity),
       arrowX: new DOMMatrixReadOnly(
         getComputedStyle(element.querySelector(".endpoint-arrow")).transform,
@@ -1418,28 +1487,31 @@ test("experience guide stays static while keyboard focus remains responsive", { 
     assert.ok(Math.abs(focusState.iconY + 1) <= 0.1);
     assert.ok(Math.abs(focusState.arrowX - 3) <= 0.1);
 
-    await email.evaluate((element) => element.blur());
-    await email.hover();
-    await email.evaluate(async (element) => {
+    await github.evaluate((element) => element.blur());
+    await github.hover();
+    await github.evaluate(async (element) => {
       await Promise.allSettled(
         element.getAnimations({ subtree: true }).map((animation) => animation.finished),
       );
       element.addEventListener("click", (event) => event.preventDefault(), { once: true });
     });
-    const hoverState = await email.evaluate((element) => ({
+    const hoverState = await github.evaluate((element) => ({
       arrowX: new DOMMatrixReadOnly(
         getComputedStyle(element.querySelector(".endpoint-arrow")).transform,
       ).e,
       background: getComputedStyle(element).backgroundColor,
     }));
     await page.mouse.down();
-    await page.waitForFunction(() => document.querySelector(".contact-socials a")?.matches(":active"));
-    await email.evaluate(async (element) => {
+    await page.waitForFunction(
+      (selector) => document.querySelector(selector)?.matches(":active"),
+      githubSelector,
+    );
+    await github.evaluate(async (element) => {
       await Promise.allSettled(
         element.getAnimations({ subtree: true }).map((animation) => animation.finished),
       );
     });
-    const pressedState = await email.evaluate((element) => ({
+    const pressedState = await github.evaluate((element) => ({
       arrowX: new DOMMatrixReadOnly(
         getComputedStyle(element.querySelector(".endpoint-arrow")).transform,
       ).e,
@@ -1449,6 +1521,7 @@ test("experience guide stays static while keyboard focus remains responsive", { 
     assert.ok(Math.abs(pressedState.arrowX - 1) <= 0.1);
     assert.notEqual(pressedState.background, hoverState.background);
     await page.mouse.up();
+    assert.deepEqual(await measureGuide(), guideBefore);
   } finally {
     await context.close();
   }

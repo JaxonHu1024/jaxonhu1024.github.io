@@ -182,7 +182,7 @@ function modulePreloadRequestKey(tag) {
 }
 
 test("optimizes only equivalent direct-head modulepreload requests", () => {
-  const portraitPreload = '<link data-rel="modulepreload" rel="preload" href="/portrait.webp" data-fetchpriority="low" fetchpriority="high">';
+  const posterPreload = '<link data-rel="modulepreload" rel="preload" href="/portrait.webp" data-fetchpriority="low" fetchpriority="high">';
   const commentedPreload = '<!-- <link rel="modulepreload" href="/comment.js"> -->';
   const scriptedPreload = `<script>window.template = '<link rel="modulepreload" href="/script.js">';</script>`;
   const prefixedRawTextPreload = `<script>window.template = '</scripture><link rel="modulepreload" href="/raw-prefix.js">';</script>`;
@@ -199,7 +199,7 @@ test("optimizes only equivalent direct-head modulepreload requests", () => {
   const declarativeShadowPreload = '<div><template shadowrootmode="open"><link rel="modulepreload" href="/shadow-root.js"></template></div>';
   const nestedPreload = `<meta content='<link rel="modulepreload" href="/meta.js">'>`;
   const head = [
-    portraitPreload,
+    posterPreload,
     commentedPreload,
     scriptedPreload,
     prefixedRawTextPreload,
@@ -245,7 +245,7 @@ test("optimizes only equivalent direct-head modulepreload requests", () => {
   const source = `<!DOCTYPE html><html><head>${head}</head><body>${body}</body></html>`;
 
   const optimized = optimizeHeadModulePreloads(source);
-  assert.equal(optimized.includes(portraitPreload), true, "data-* attributes changed a normal preload");
+  assert.equal(optimized.includes(posterPreload), true, "data-* attributes changed a normal preload");
   assert.equal(optimized.includes(commentedPreload), true, "commented markup should stay inert");
   assert.equal(optimized.includes(scriptedPreload), true, "script text should stay inert");
   assert.equal(optimized.includes(prefixedRawTextPreload), true, "raw-text prefixes are not closing tags");
@@ -385,22 +385,25 @@ test("exports a complete static GitHub Pages artifact", async () => {
     }
   }
 
-  const portraitPreload = findHeadLinkTags(html).find((tag) => (
+  const posterPreload = findHeadLinkTags(html).find((tag) => (
     hasRelToken(tag, "preload")
-    && readAttribute(tag, "href") === "/assets/jaxon-sea-portrait.webp"
+    && readAttribute(tag, "href") === "/assets/atlas-poster.webp"
   ));
-  assert.ok(portraitPreload, "homepage should preload the LCP portrait");
+  assert.ok(posterPreload, "homepage should preload the LCP poster");
   assert.equal(
-    readAttribute(portraitPreload, "fetchpriority")?.toLowerCase(),
+    readAttribute(posterPreload, "fetchpriority")?.toLowerCase(),
     "high",
-    "the LCP portrait should retain high fetch priority",
+    "the LCP poster should retain high fetch priority",
   );
 
-  assert.match(html, /<title>Jaxon \| AI Engineer<\/title>/);
+  assert.match(html, /<title>Jaxon Hu — AI Engineer &amp; Traveler<\/title>/);
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
   assert.match(html, /property="og:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/jaxon-signal-og\.png"/);
   assert.match(html, /name="twitter:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/jaxon-signal-og\.png"/);
-  assert.match(html, /name="twitter:image:alt" content="JAXON signal field"/);
+  assert.match(html, /name="twitter:image:alt" content="Jaxon Hu, AI engineer and traveler, looking out to sea at dusk"/);
+  const preview = await readFile(resolve(output, "assets/jaxon-signal-og.png"));
+  assert.match(html, new RegExp(`property="og:image:width" content="${preview.readUInt32BE(16)}"`));
+  assert.match(html, new RegExp(`property="og:image:height" content="${preview.readUInt32BE(20)}"`));
   assert.match(
     html,
     /<link(?=[^>]*\brel="apple-touch-icon")(?=[^>]*\bhref="https:\/\/jaxonhu1024\.github\.io\/apple-touch-icon\.png")(?=[^>]*\bsizes="180x180")(?=[^>]*\btype="image\/png")[^>]*\/>/,
@@ -426,8 +429,8 @@ test("exports a complete static GitHub Pages artifact", async () => {
   assert.match(notFoundHtml, /ROUTE NOT FOUND_/);
   assert.match(notFoundHtml, /class="wordmark" href="\/"/);
   assert.equal(
-    (notFoundHtml.match(/href="\/#(?:about|experience|foundations|research|contact)"/g) ?? []).length,
-    5,
+    (notFoundHtml.match(/href="\/#(?:about|travel|experience|foundations|research|contact)"/g) ?? []).length,
+    6,
   );
   assert.doesNotMatch(notFoundHtml, /EXPERIENCE\.LOG|PUBLICATION 01/);
 
@@ -456,7 +459,10 @@ test("keeps optimized visual assets within their checked-in budgets", async () =
     ["logo-alibaba-color.svg", 1_500],
     ["logo-ntu.svg", 83_000],
     ["logo-seu-color.svg", 60_000],
-    ["jaxon-sea-portrait.webp", 36_000],
+    ["atlas-poster.webp", 36_000],
+    ["atlas-surface.webp", 120_000],
+    ["atlas-relief.webp", 400_000],
+    ["flight-mark.webp", 5_000],
     ["jaxon-signal-og.png", 320_000],
     ["travel-world-solid.svg", 65_000],
   ]);

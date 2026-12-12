@@ -128,6 +128,104 @@ test("research canvas reports its viewport and page motion lifecycle", { timeout
       offscreenState.every((canvas) => canvas.motion === "paused"),
       `offscreen research canvases kept running: ${JSON.stringify(offscreenState)}`,
     );
+
+    const readResearchGeometry = async () => {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        for (let frame = 0; frame < 4; frame += 1) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+      });
+      return page.locator(".research-packet").evaluateAll((packets) => (
+        packets.map((packet) => {
+          const visual = packet.querySelector(".paper-visual");
+          const canvas = visual.querySelector(".research-canvas");
+          const visualRect = visual.getBoundingClientRect();
+          const canvasRect = canvas.getBoundingClientRect();
+          const packetRect = packet.getBoundingClientRect();
+          return {
+            withinPacket: visualRect.left >= packetRect.left - 0.5
+              && visualRect.right <= packetRect.right + 0.5,
+            bitmapRatio: canvas.width / canvas.height,
+            canvasHeight: canvasRect.height,
+            canvasRatio: canvasRect.width / canvasRect.height,
+            canvasWidth: canvasRect.width,
+            edgeOffsets: ["left", "right", "top", "bottom"]
+              .map((edge) => canvasRect[edge] - visualRect[edge]),
+            packetHeight: packet.getBoundingClientRect().height,
+            visualHeight: visualRect.height,
+            visualWidth: visualRect.width,
+          };
+        })
+      ));
+    };
+    const assertResearchGeometry = (geometry, viewport) => {
+      assert.equal(geometry.length, 2);
+      for (const [index, visual] of geometry.entries()) {
+        assert.ok(
+          visual.canvasWidth > 0 && visual.canvasHeight > 0 && visual.withinPacket
+            && visual.edgeOffsets.every((offset) => Math.abs(offset) <= 0.75)
+            && Math.abs(visual.bitmapRatio - visual.canvasRatio) <= 0.01,
+          `${viewport.width}x${viewport.height} research canvas ${index} escaped or stretched `
+            + `inside its visual frame: ${JSON.stringify(visual)}`,
+        );
+        if (viewport.width > 760) {
+          assert.ok(
+            Math.abs(visual.visualWidth / visual.visualHeight - 2) <= 0.01,
+            `${viewport.width}x${viewport.height} research visual ${index} lost its 2:1 ratio: `
+              + JSON.stringify(visual),
+          );
+        }
+      }
+    };
+    const desktopViewport = { width: 1280, height: 800 };
+    const desktopGeometry = await readResearchGeometry();
+    assertResearchGeometry(desktopGeometry, desktopViewport);
+    for (const viewport of [{ width: 390, height: 844 }, desktopViewport]) {
+      await page.setViewportSize(viewport);
+      const resizedGeometry = await readResearchGeometry();
+      assertResearchGeometry(resizedGeometry, viewport);
+      if (viewport.width === desktopViewport.width) {
+        for (const [index, visual] of resizedGeometry.entries()) {
+          for (const dimension of ["visualHeight", "packetHeight"]) {
+            assert.ok(
+              Math.abs(visual[dimension] - desktopGeometry[index][dimension]) <= 1,
+              `research ${index} ${dimension} changed after a desktop/mobile/desktop resize: `
+                + `${desktopGeometry[index][dimension]} -> ${visual[dimension]}`,
+            );
+          }
+        }
+      }
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("research canvases keep the latest visibility when a scroll batches notifications", async () => {
+  const { context, page } = await createReleasePageSession(browser, {
+    viewport: { width: 1920, height: 1080 },
+  });
+  try {
+    await page.addInitScript(() => {
+      const NativeObserver = window.IntersectionObserver;
+      window.IntersectionObserver = class extends NativeObserver {
+        constructor(callback, options) {
+          super((entries, observer) => {
+            const last = entries.at(-1);
+            if (last?.target.matches(".research-canvas") && last.intersectionRatio >= .05) {
+              callback([{ target: last.target, isIntersecting: false, intersectionRatio: 0 }, ...entries], observer);
+            } else {
+              callback(entries, observer);
+            }
+          }, options);
+        }
+      };
+    });
+    await page.goto(origin, { waitUntil: "load" });
+    await page.locator('.atlas-index a[href="#research"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.research-canvas[data-motion="running"]').length === 2,
+      null, { timeout: 3000 });
   } finally {
     await context.close();
   }
@@ -304,300 +402,157 @@ test("research animation clock excludes time spent paused", { timeout: 15_000 },
     await context.close();
   }
 });
-test("hero pixel canvas distorts on pointer input, pauses offscreen, and remains terminal-free", { timeout: 15_000 }, async () => {
-  const { context, page } = await createReleasePageSession(browser, {
-    viewport: { width: 1280, height: 800 },
-  });
-
+test("the flight atlas rotates by pointer and keyboard and suspends offscreen", { timeout: 15_000 }, async () => {
+  const { context, page } = await createReleasePageSession(browser, { viewport: { width: 1440, height: 900 } });
   try {
-    await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
-    await page.waitForFunction(() => (
-      document.querySelector("#hero")?.getAttribute("data-section-visible") === "true"
-    ), null, { timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-pixelated-ready") === "true"
-    ), null, { timeout: 3_000 });
-
-    assert.equal(await page.locator(".hero-terminal").count(), 0);
-    assert.equal(await page.locator(".hero-pixel-canvas").count(), 1);
-    assert.equal(await page.locator(".hero-portrait-fallback").count(), 1);
-
-    const resting = await page.locator(".hero-pixel-canvas").evaluate((canvas) => ({
-      interactive: canvas.getAttribute("data-interactive"),
-      motion: canvas.getAttribute("data-motion"),
-      ready: canvas.getAttribute("data-pixelated-ready"),
-      snapshot: canvas.toDataURL(),
-      visible: getComputedStyle(canvas).visibility !== "hidden",
-    }));
-    assert.equal(resting.visible, true);
-    assert.equal(resting.interactive, "true");
-    assert.equal(resting.motion, "idle");
-    assert.equal(resting.ready, "true");
-
-    const canvasBox = await page.locator(".hero-pixel-canvas").boundingBox();
-    assert.ok(canvasBox);
-    await page.mouse.move(
-      canvasBox.x + canvasBox.width * 0.62,
-      canvasBox.y + canvasBox.height * 0.48,
-    );
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-motion") === "running"
-    ));
-    await page.waitForFunction((snapshot) => (
-      document.querySelector(".hero-pixel-canvas")?.toDataURL() !== snapshot
-    ), resting.snapshot, { timeout: 1_500 });
-    const distortedSnapshot = await page.locator(".hero-pixel-canvas").evaluate(
-      (canvas) => canvas.toDataURL(),
-    );
-    assert.notEqual(distortedSnapshot, resting.snapshot);
-    await page.mouse.move(0, 0);
-
-    await page.locator("#contact").scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => (
-      document.querySelector("#hero")?.getAttribute("data-section-visible") === "false"
-    ), null, { timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-motion") === "paused"
-    ));
-    assert.equal(
-      await page.locator(".hero-pixel-portrait").evaluate(
-        (portrait) => getComputedStyle(portrait).pointerEvents,
-      ),
-      "none",
-    );
-
-    await page.locator("#hero").scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => (
-      document.querySelector("#hero")?.getAttribute("data-section-visible") === "true"
-    ), null, { timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-motion") === "idle"
-    ));
+    await page.goto(origin);
+    const globe = page.locator(".atlas-globe");
+    await page.locator('.atlas-globe[data-motion="idle"][data-terrain="ready"]').waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    const original = await globe.getAttribute("aria-valuenow");
+    const bounds = await globe.boundingBox();
+    const centerX = bounds.x + bounds.width / 2;
+    const centerY = bounds.y + bounds.height / 2;
+    const sample = () => globe.evaluate(canvas => {
+      const pixels = canvas.getContext("2d").getImageData(canvas.width / 3, canvas.height / 3, 24, 24).data;
+      return pixels.reduce((sum, value) => sum + value, 0);
+    });
+    const originalImage = await sample();
+    await page.mouse.move(centerX, centerY);
+    await page.mouse.down();
+    await page.mouse.move(centerX + 145, centerY - 55, { steps: 5 });
+    await page.locator('.atlas-globe[data-motion="dragging"]').waitFor();
+    await page.mouse.up();
+    await page.locator('.atlas-globe[data-motion="idle"]').waitFor();
+    const turned = await globe.getAttribute("aria-valuenow");
+    assert.notEqual(original, turned);
+    assert.notEqual(originalImage, await sample());
+    await globe.press("ArrowRight");
+    await page.waitForFunction(previous => document.querySelector(".atlas-globe").getAttribute("aria-valuenow") !== previous, turned);
+    await globe.press("Home");
+    await page.waitForFunction(value => {
+      const canvas = document.querySelector(".atlas-globe");
+      return canvas.dataset.motion === "idle" && canvas.getAttribute("aria-valuenow") === value;
+    }, original);
+    assert.equal(await sample(), originalImage);
+    await page.locator("#experience").scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector(".atlas-globe").dataset.motion === "paused");
+    assert.equal(await page.locator(".atlas-plane").evaluate(element => getComputedStyle(element).animationPlayState), "paused");
   } finally {
     await context.close();
   }
 });
 
-test("hero CTA border runs only while the Hero and page are active", { timeout: 15_000 }, async () => {
-  const { context, page } = await createReleasePageSession(browser, {
-    viewport: { width: 1280, height: 800 },
-  });
-
+test("flight controls wrap through real routes and open the corresponding map selection", { timeout: 20_000 }, async () => {
+  const { context, page } = await createReleasePageSession(browser, { viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   try {
-    await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
-    await page.waitForFunction(() => (
-      document.querySelector("#hero")?.getAttribute("data-section-visible") === "true"
-    ), null, { timeout: 3_000 });
-
-    const border = page.locator(".hero-cta-border-signal");
-    assert.equal(await border.count(), 1);
-    const activeState = await border.evaluate((element) => {
-      const style = getComputedStyle(element);
-      const container = element.closest(".hero-cta-border");
-      const cta = element.closest(".hero-cta");
-      const label = cta?.querySelector(".hero-cta-label");
-      const ctaRect = cta?.getBoundingClientRect();
-      const labelRect = label?.getBoundingClientRect();
-      return {
-        animationDuration: style.animationDuration,
-        animationName: style.animationName,
-        animationPlayState: style.animationPlayState,
-        arrowCount: cta?.querySelectorAll(".signal-button-arrow").length,
-        containerHidden: container?.getAttribute("aria-hidden"),
-        dashArray: style.strokeDasharray,
-        justifyContent: cta ? getComputedStyle(cta).justifyContent : null,
-        labelCenterDelta: ctaRect && labelRect
-          ? Math.abs(
-            labelRect.left + labelRect.width / 2
-              - (ctaRect.left + ctaRect.width / 2),
-          )
-          : null,
-        labelText: label?.textContent?.trim(),
-        positioningText: document.querySelector(".hero-positioning")?.textContent?.trim(),
-        svgFocusable: element.ownerSVGElement?.getAttribute("focusable"),
-      };
-    });
-    const { labelCenterDelta, ...activeContract } = activeState;
-    assert.deepEqual(activeContract, {
-      animationDuration: "4.2s",
-      animationName: "hero-cta-border-travel",
-      animationPlayState: "running",
-      arrowCount: 0,
-      containerHidden: "true",
-      dashArray: "17px, 83px",
-      justifyContent: "center",
-      labelText: "Explore context",
-      positioningText: "AI systems, made inspectable.",
-      svgFocusable: "false",
-    });
-    assert.ok(
-      labelCenterDelta !== null && labelCenterDelta <= .75,
-      `hero CTA label was not centered: delta=${labelCenterDelta}px`,
-    );
-
-    await page.locator("#contact").scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => (
-      document.querySelector("#hero")?.getAttribute("data-section-visible") === "false"
-      && getComputedStyle(document.querySelector(".hero-cta-border-signal"))
-        .animationPlayState === "paused"
-    ), null, { timeout: 3_000 });
-
-    await page.locator("#hero").scrollIntoViewIfNeeded();
-    await page.waitForFunction(() => (
-      document.querySelector("#hero")?.getAttribute("data-section-visible") === "true"
-      && getComputedStyle(document.querySelector(".hero-cta-border-signal"))
-        .animationPlayState === "running"
-    ), null, { timeout: 3_000 });
-  } finally {
-    await context.close();
-  }
-});
-
-test("mobile Hero keeps portrait scrolling separate from deliberate touch distortion", { timeout: 15_000 }, async () => {
-  const { context, page } = await createReleasePageSession(browser, {
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 430, height: 932 },
-  });
-
-  try {
-    await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
-    await page.evaluate(() => document.fonts.ready);
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-pixelated-ready") === "true"
-    ), null, { timeout: 3_000 });
-
-    const layout = await page.evaluate(() => {
-      const name = document.querySelector(".hero-name").getBoundingClientRect();
-      const portrait = document.querySelector(".hero-pixel-portrait");
-      const portraitRect = portrait.getBoundingClientRect();
-      const cta = document.querySelector(".hero-cta").getBoundingClientRect();
-      const canvas = portrait.querySelector(".hero-pixel-canvas");
-      const frame = portrait.querySelector(".hero-portrait-frame");
-      const portraitStyle = getComputedStyle(portrait);
-      const touchHandle = portrait.querySelector(".hero-portrait-touch-handle");
-
-      return {
-        canvasCount: document.querySelectorAll(".hero-pixel-canvas").length,
-        ctaTop: cta.top,
-        frameOverlay: getComputedStyle(frame, "::before").backgroundImage,
-        interactive: canvas.getAttribute("data-interactive"),
-        topLabelDisplay: getComputedStyle(
-          portrait.querySelector(".hero-portrait-label--top"),
-        ).display,
-        maskImage: portraitStyle.maskImage,
-        nameBottom: name.bottom,
-        opacity: portraitStyle.opacity,
-        pointerEvents: portraitStyle.pointerEvents,
-        portraitBottom: portraitRect.bottom,
-        portraitTop: portraitRect.top,
-        touchHandle: touchHandle ? {
-          ariaPressed: touchHandle.getAttribute("aria-pressed"),
-          display: getComputedStyle(touchHandle).display,
-          ready: touchHandle.getAttribute("data-touch-ready"),
-          touchAction: getComputedStyle(touchHandle).touchAction,
-        } : null,
-        touchAction: getComputedStyle(canvas).touchAction,
-      };
-    });
-
-    assert.equal(layout.canvasCount, 1);
-    assert.equal(layout.interactive, "true");
-    assert.equal(layout.maskImage, "none");
-    assert.equal(layout.opacity, "1");
-    assert.equal(layout.pointerEvents, "auto");
-    assert.equal(layout.touchAction, "pan-y pinch-zoom");
-    assert.equal(layout.topLabelDisplay !== "none", true);
-    assert.deepEqual(layout.touchHandle, {
-      ariaPressed: "false",
-      display: "flex",
-      ready: "true",
-      touchAction: "none",
-    });
-    assert.equal(layout.frameOverlay, "none");
-    assert.ok(layout.nameBottom <= layout.portraitTop + 1);
-    assert.ok(layout.portraitBottom <= layout.ctaTop + 1);
-
-    const canvas = page.locator(".hero-pixel-canvas");
-    const touchHandle = page.locator(".hero-portrait-touch-handle");
-    const touchHandleBox = await touchHandle.boundingBox();
-    assert.ok(touchHandleBox);
-    assert.ok(touchHandleBox.width >= 44 && touchHandleBox.height >= 44);
-
-    const cdp = await context.newCDPSession(page);
-    const canvasBox = await canvas.boundingBox();
-    assert.ok(canvasBox);
-    const restingSnapshot = await canvas.evaluate((element) => element.toDataURL());
-    const scrollStart = {
-      x: canvasBox.x + canvasBox.width * 0.48,
-      y: canvasBox.y + canvasBox.height * 0.72,
-    };
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [scrollStart],
-    });
-    for (let step = 1; step <= 6; step += 1) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{
-          x: scrollStart.x + step * 4,
-          y: scrollStart.y - step * 18,
-        }],
-      });
-      await page.waitForTimeout(20);
+    await page.goto(origin);
+    const routes = [...generatedTravelData.routes].sort((left, right) => right.count - left.count);
+    const link = page.locator(".atlas-map-link");
+    const next = page.getByRole("button", { name: "Next route" });
+    const previous = page.getByRole("button", { name: "Previous route" });
+    await page.locator('.atlas-globe[data-globe-ready="true"]').waitFor();
+    await previous.click();
+    assert.equal(await link.getAttribute("data-route-link"), routes.at(-1).from + "-" + routes.at(-1).to);
+    for (const route of routes) {
+      await next.click();
+      assert.equal(await link.getAttribute("data-route-link"), route.from + "-" + route.to);
+      assert.equal(await page.locator(".atlas-total").innerText(), route.from + " – " + route.to);
+      assert.ok(await page.locator(".atlas-route").evaluate(item => item.scrollWidth <= item.clientWidth + 1));
     }
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForTimeout(120);
-    assert.ok(await page.evaluate(() => scrollY) >= 48);
-    assert.equal(await canvas.evaluate((element) => element.toDataURL()), restingSnapshot);
-    assert.equal(await canvas.getAttribute("data-motion"), "idle");
+    await link.click();
+    await page.waitForFunction(() => location.hash === "#travel" && document.activeElement.id === "travel");
+    assert.equal(await page.locator(".travel-pickers select").last().inputValue(), await link.getAttribute("data-route-link"));
+  } finally {
+    await context.close();
+  }
+});
 
-    await page.waitForTimeout(240);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForFunction(() => window.scrollY === 0);
-    await page.waitForTimeout(80);
-    const distortionScrollStart = await page.evaluate(() => scrollY);
-    const distortionStart = {
-      x: touchHandleBox.x + touchHandleBox.width * 0.5,
-      y: touchHandleBox.y + touchHandleBox.height * 0.5,
+test("globe and relief share a single stroke per airport pair and keep the selected route", { timeout: 20_000 }, async () => {
+  const { context, page } = await createReleasePageSession(browser, { viewport: { width: 1440, height: 900 } });
+  try {
+    await page.addInitScript(() => {
+      const prototype = CanvasRenderingContext2D.prototype;
+      const transform = prototype.setTransform;
+      const stroke = prototype.stroke;
+      prototype.setTransform = function (...args) {
+        if (this.canvas.id === "atlas-canvas") window.atlasStrokes = 0;
+        return transform.apply(this, args);
+      };
+      prototype.stroke = function (...args) {
+        if (this.canvas.id === "atlas-canvas" && args[0] instanceof Path2D) window.atlasStrokes++;
+        return stroke.apply(this, args);
+      };
+    });
+    await page.goto(origin);
+    const globe = page.locator(".atlas-globe");
+    const activate = page.getByRole("button", { name: "Open map" });
+    const ids = generatedTravelData.routes.map(route => [route.from, route.to].sort().join("-"));
+    const routeTotal = new Set(ids).size;
+    const mapKey = page.locator(".atlas-map-link");
+    await activate.waitFor({ timeout: 4500 });
+    const initial = await mapKey.getAttribute("data-route-link");
+    const shown = await page.evaluate(() => window.atlasStrokes);
+    assert.ok(shown > 0 && shown <= routeTotal);
+    await activate.click();
+    await page.getByRole("button", { name: "View globe" }).waitFor();
+    await page.waitForFunction(() => document.querySelector(".atlas-globe").width > document.querySelector(".atlas-globe").height);
+    assert.equal(await page.evaluate(() => window.atlasStrokes), routeTotal);
+    assert.equal(await mapKey.getAttribute("data-route-link"), initial);
+    const svgJson = await page.locator(".travel-map-route").evaluateAll(items =>
+      items.map(item => item.dataset.routeKey.split("-").sort().join("-")));
+    assert.deepEqual(svgJson.sort(), ids.sort());
+    assert.equal(svgJson.length, routeTotal);
+    await page.getByRole("button", { name: "Next route" }).click();
+    const changed = await mapKey.getAttribute("data-route-link");
+    assert.notEqual(changed, initial);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await globe.focus();
+    const start = await globe.getAttribute("aria-valuenow");
+    await globe.press("ArrowLeft");
+    await page.waitForFunction(value => document.getElementById("atlas-canvas").getAttribute("aria-valuenow") !== value, start);
+    await globe.press("Escape");
+    await activate.waitFor();
+    assert.equal(await mapKey.getAttribute("data-route-link"), changed);
+    assert.equal(await activate.evaluate(element => element === document.activeElement), true);
+    await mapKey.click();
+    await page.waitForFunction(() => location.hash === "#travel");
+    assert.equal(await page.getByLabel("Explore a route").inputValue(), changed);
+  } finally {
+    await context.close();
+  }
+});
+
+test("horizontal globe dragging preserves vertical page scrolling on touch", { timeout: 15_000 }, async () => {
+  const { context, page } = await createReleasePageSession(browser, { hasTouch: true, isMobile: true, viewport: { width: 430, height: 932 } });
+  try {
+    await page.goto(origin);
+    const globe = page.locator(".atlas-globe");
+    await page.locator('.atlas-globe[data-motion="idle"]').waitFor();
+    const before = await globe.getAttribute("aria-valuenow");
+    const cdp = await context.newCDPSession(page);
+    const box = await globe.boundingBox();
+    const swipe = async (horizontal, vertical) => {
+      for (let step = 0; step <= 6; step++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{
+          x: box.x + box.width / 2 + horizontal * step / 6,
+          y: box.y + box.height / 2 + vertical * step / 6,
+        }] });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     };
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [distortionStart],
-    });
-    await cdp.send("Input.dispatchTouchEvent", {
-      type: "touchMove",
-      touchPoints: [{
-        x: canvasBox.x + canvasBox.width * 0.38,
-        y: canvasBox.y + canvasBox.height * 0.42,
-      }],
-    });
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-motion") === "running"
-    ));
-    await page.waitForTimeout(120);
-    assert.ok(
-      Math.abs(await page.evaluate(() => scrollY) - distortionScrollStart) <= 1,
-      "dragging the portrait touch handle scrolled the page",
-    );
-    assert.equal(await touchHandle.getAttribute("aria-pressed"), "true");
-    assert.notEqual(
-      await canvas.evaluate((element) => element.toDataURL()),
-      restingSnapshot,
-    );
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-motion") === "idle"
-    ), null, { timeout: 2_000 });
-    assert.equal(await touchHandle.getAttribute("aria-pressed"), "false");
-    assert.equal(await canvas.evaluate((element) => getComputedStyle(element).touchAction), "pan-y pinch-zoom");
+    await swipe(112, 0);
+    await page.waitForFunction(value => document.querySelector(".atlas-globe").getAttribute("aria-valuenow") !== value, before);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    await swipe(0, -138);
+    await page.waitForFunction(() => scrollY > 20);
     await cdp.detach();
   } finally {
     await context.close();
   }
 });
 
-test("reduced-motion mobile keeps the portrait, Context path, and contact ticker complete but still", { timeout: 15_000 }, async () => {
+test("reduced-motion mobile keeps the globe, Context path, and static contact invitation complete", { timeout: 15_000 }, async () => {
   const { context, page } = await createReleasePageSession(browser, {
     hasTouch: true,
     isMobile: true,
@@ -610,44 +565,10 @@ test("reduced-motion mobile keeps the portrait, Context path, and contact ticker
     await page.waitForFunction(() => (
       document.querySelector("#hero")?.getAttribute("data-section-visible") === "true"
     ), null, { timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector(".hero-pixel-canvas")?.getAttribute("data-pixelated-ready") === "true"
-    ), null, { timeout: 3_000 });
-
-    const portrait = await page.locator(".hero-pixel-portrait").evaluate((element) => ({
-      canvasCount: element.querySelectorAll(".hero-pixel-canvas").length,
-      interactive: element.querySelector(".hero-pixel-canvas")?.getAttribute("data-interactive"),
-      motion: element.querySelector(".hero-pixel-canvas")?.getAttribute("data-motion"),
-      runningAnimations: element.getAnimations({ subtree: true })
-        .filter((animation) => animation.playState === "running").length,
-      touchHandleDisabled: element.querySelector(".hero-portrait-touch-handle")?.disabled,
-      touchHandleDisplay: getComputedStyle(
-        element.querySelector(".hero-portrait-touch-handle"),
-      ).display,
-      touchHandleReady: element.querySelector(".hero-portrait-touch-handle")
-        ?.getAttribute("data-touch-ready"),
-      visible: getComputedStyle(element).visibility !== "hidden",
-    }));
-    assert.deepEqual(portrait, {
-      canvasCount: 1,
-      interactive: "false",
-      motion: "reduced",
-      runningAnimations: 0,
-      touchHandleDisabled: true,
-      touchHandleDisplay: "none",
-      touchHandleReady: "false",
-      visible: true,
-    });
-    assert.equal(await page.locator(".hero-terminal").count(), 0);
-    const ctaBorder = await page.locator(".hero-cta-border-signal").evaluate((element) => ({
-      animationName: getComputedStyle(element).animationName,
-      runningAnimations: element.getAnimations()
-        .filter((animation) => animation.playState === "running").length,
-    }));
-    assert.deepEqual(ctaBorder, {
-      animationName: "none",
-      runningAnimations: 0,
-    });
+    await page.locator('.atlas-globe[data-motion="reduced"]').waitFor();
+    assert.equal(await page.locator(".atlas-plane").evaluate(element => getComputedStyle(element).animationName), "none");
+    assert.equal(await page.locator(".atlas-globe").evaluate(element => getComputedStyle(element).touchAction), "pan-y pinch-zoom");
+    assert.equal(await page.locator(".atlas-steps button:enabled").count(), 2);
 
     await page.locator("#about").scrollIntoViewIfNeeded();
     const about = await page.locator("#about").evaluate((section) => ({
@@ -659,7 +580,7 @@ test("reduced-motion mobile keeps the portrait, Context path, and contact ticker
         ?.textContent?.replace(/\s+/g, " ").trim() ?? "",
       runningAnimations: section.getAnimations({ subtree: true })
         .filter((animation) => animation.playState === "running").length,
-      steps: Array.from(section.querySelectorAll(".about-loop-step")).map((element) => {
+      steps: Array.from(document.querySelectorAll("#experience .about-loop-step")).map((element) => {
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
         return {
@@ -679,69 +600,82 @@ test("reduced-motion mobile keeps the portrait, Context path, and contact ticker
     );
     assert.equal(about.steps.every(({ visible }) => visible), true);
     assert.equal(about.contextCount, 0);
-    assert.equal(
+    assert.match(
       about.introductionText,
-      "I'm Jaxon. I build agents and multimodal systems whose behavior can be observed, "
-        + "tested, and improved.",
+      /I studied engineering in Nanjing and Singapore.*AI agents and multimodal systems/,
     );
+    const singapore = page.getByRole("button", { exact: true, name: "Singapore" });
+    await singapore.click();
+    const selectedCountryName = await singapore.evaluate((button) => {
+      const name = button.querySelector(".travel-map-country-name");
+      const buttonRect = button.getBoundingClientRect();
+      const nameRect = name.getBoundingClientRect();
+      const style = getComputedStyle(name);
+      return {
+        contained: nameRect.left >= buttonRect.left - 0.5
+          && nameRect.right <= buttonRect.right + 0.5,
+        fullTextFits: name.scrollWidth <= name.clientWidth,
+        selected: button.getAttribute("aria-pressed"),
+        text: name.textContent?.trim() ?? "",
+        transform: style.transform,
+        visible: style.display !== "none"
+          && style.visibility !== "hidden"
+          && Number.parseFloat(style.opacity) >= 0.99
+          && nameRect.width > 0 && nameRect.height > 0,
+      };
+    });
+    assert.deepEqual(selectedCountryName, {
+      contained: true,
+      fullTextFits: true,
+      selected: "true",
+      text: "Singapore",
+      transform: "none",
+      visible: true,
+    }, "reduced-motion selection must retain the complete country name inside its button");
     await page.locator("#contact").scrollIntoViewIfNeeded();
     const contact = await page.locator("#contact").evaluate((section) => {
-      const marquee = section.querySelector(".contact-marquee");
-      const marqueeWindow = section.querySelector(".contact-marquee-window");
-      const summary = section.querySelector(".contact-marquee-summary");
-      const track = section.querySelector(".contact-marquee-track");
-      const marqueeRect = marquee?.getBoundingClientRect();
-      const windowRect = marqueeWindow?.getBoundingClientRect();
-      const summaryRect = summary?.getBoundingClientRect();
-      const trackStyle = getComputedStyle(track);
-      const summaryStyle = getComputedStyle(summary);
+      const heading = section.querySelector(".contact-heading");
+      const introduction = section.querySelector(".contact-introduction");
+      const headingRect = heading?.getBoundingClientRect();
+      const introductionRect = introduction?.getBoundingClientRect();
+      const introductionStyle = getComputedStyle(introduction);
 
       return {
-        animationName: trackStyle.animationName,
-        runningAnimations: track.getAnimations({ subtree: true })
+        runningAnimations: section.getAnimations({ subtree: true })
           .filter((animation) => animation.playState === "running").length,
-        summary: {
+        marqueeCount: section.querySelectorAll(".contact-marquee").length,
+        introduction: {
           contained: Boolean(
-            marqueeRect
-            && summaryRect
-            && summaryRect.left >= marqueeRect.left - 1
-            && summaryRect.right <= marqueeRect.right + 1
-            && summaryRect.top >= marqueeRect.top - 1
-            && summaryRect.bottom <= marqueeRect.bottom + 1
+            headingRect
+            && introductionRect
+            && introductionRect.left >= headingRect.left - 1
+            && introductionRect.right <= headingRect.right + 1
+            && introductionRect.top >= headingRect.top - 1
+            && introductionRect.bottom <= headingRect.bottom + 1
           ),
-          scrollWidth: summary.scrollWidth,
-          text: summary.textContent?.trim() ?? "",
+          scrollWidth: introduction.scrollWidth,
+          text: introduction.textContent?.trim() ?? "",
           visible: Boolean(
-            summaryRect
-            && summaryRect.width > 10
-            && summaryRect.height > 10
-            && summaryStyle.visibility !== "hidden"
+            introductionRect
+            && introductionRect.width > 10
+            && introductionRect.height > 10
+            && introductionStyle.visibility !== "hidden"
+            && Number.parseFloat(introductionStyle.opacity) > 0
           ),
-          width: summary.clientWidth,
+          width: introduction.clientWidth,
         },
-        transform: trackStyle.transform,
-        willChange: trackStyle.willChange,
-        windowVisible: Boolean(
-          windowRect
-          && windowRect.width > 10
-          && windowRect.height > 10
-          && getComputedStyle(marqueeWindow).display !== "none"
-        ),
       };
     });
     assert.deepEqual(contact, {
-      animationName: "none",
       runningAnimations: 0,
-      summary: {
+      marqueeCount: 0,
+      introduction: {
         contained: true,
-        scrollWidth: contact.summary.width,
-        text: "For project collaborations, technical consulting, or career opportunities, feel free to reach out.",
+        scrollWidth: contact.introduction.width,
+        text: "Whether it’s about AI, travel, or just something interesting, I’d love to hear from you.",
         visible: true,
-        width: contact.summary.width,
+        width: contact.introduction.width,
       },
-      transform: "none",
-      willChange: "auto",
-      windowVisible: false,
     });
 
     const menuButton = page.locator('button[aria-controls="primary-navigation"]');
@@ -781,7 +715,9 @@ test("reduced-motion desktop keeps all content visible and ambient loops stopped
     ));
 
     const state = await page.evaluate(() => {
-      const reveal = Array.from(document.querySelectorAll(".reveal")).map((element) => {
+      const reveal = Array.from(document.querySelectorAll(
+        ".reveal",
+      )).map((element) => {
         const style = getComputedStyle(element);
         const rect = element.getBoundingClientRect();
         return {
@@ -794,7 +730,7 @@ test("reduced-motion desktop keeps all content visible and ambient loops stopped
         };
       });
       const runningAnimations = Array.from(
-        document.querySelectorAll("[data-motion-layer], .hero-pixel-portrait"),
+        document.querySelectorAll("[data-motion-layer], .atlas-frame"),
       ).flatMap((element) => (
         element.getAnimations({ subtree: true })
           .filter((animation) => animation.playState === "running")
@@ -813,7 +749,7 @@ test("reduced-motion desktop keeps all content visible and ambient loops stopped
           ).length,
           introductionText: document.querySelector("#about .about-introduction")
             ?.textContent?.replace(/\s+/g, " ").trim() ?? "",
-          stepLabels: Array.from(document.querySelectorAll("#about .about-loop-label"))
+          stepLabels: Array.from(document.querySelectorAll("#experience .about-loop-label"))
             .map((element) => element.textContent?.trim() ?? ""),
           travelMap: {
             routeAnimationNames: [...new Set(Array.from(
@@ -823,14 +759,7 @@ test("reduced-motion desktop keeps all content visible and ambient loops stopped
             svgRole: document.querySelector(".travel-map-canvas")?.getAttribute("role"),
           },
         },
-        contactMarquee: {
-          animationName: getComputedStyle(
-            document.querySelector(".contact-marquee-track"),
-          ).animationName,
-          transform: getComputedStyle(
-            document.querySelector(".contact-marquee-track"),
-          ).transform,
-        },
+        contactMarquee: document.querySelectorAll(".contact-marquee").length,
         experienceGuide: {
           animationCount: document.querySelector(".experience-log")
             ?.getAnimations({ subtree: true }).length,
@@ -858,10 +787,7 @@ test("reduced-motion desktop keeps all content visible and ambient loops stopped
       assert.equal(reveal.visibility, "visible");
       assert.ok(reveal.width > 0 && reveal.height > 0);
     }
-    assert.deepEqual(state.contactMarquee, {
-      animationName: "none",
-      transform: "none",
-    });
+    assert.equal(state.contactMarquee, 0);
     assert.deepEqual(state.experienceGuide, {
       animationCount: 0,
       nodeAnimation: "none",
@@ -872,8 +798,8 @@ test("reduced-motion desktop keeps all content visible and ambient loops stopped
     assert.deepEqual(state.about, {
       contextCount: 0,
       forbiddenCount: 0,
-      introductionText: "I'm Jaxon. I build agents and multimodal systems whose behavior can "
-        + "be observed, tested, and improved.",
+      introductionText: "I’m Jaxon. I studied engineering in Nanjing and Singapore, then worked at Alibaba and ByteDance. "
+        + "These days I build AI agents and multimodal systems. Along the way, I’ve kept a map of the places I’ve flown.",
       stepLabels: ["FRAME", "CONNECT", "OBSERVE", "VERIFY"],
       travelMap: {
         routeAnimationNames: ["none"],
@@ -959,7 +885,7 @@ test("Context path exposes one complete static reading order", { timeout: 15_000
         const introductionElement = section.querySelector(".about-introduction");
         const travelMapElement = section.querySelector(".about-travel");
         const travelMapDock = section.querySelector(".travel-map-dock");
-        const loopElement = section.querySelector(".about-working-loop");
+        const loopElement = document.querySelector("#experience .about-working-loop");
         const routeKeys = Array.from(section.querySelectorAll(".travel-map-route"))
           .map((route) => route.getAttribute("data-route-key") ?? "");
 
@@ -967,11 +893,10 @@ test("Context path exposes one complete static reading order", { timeout: 15_000
           contextCount: section.querySelectorAll(".about-context").length,
           forbiddenCount: section.querySelectorAll(
             "canvas, [class*='about-particle'], [role='tab'], [role='tablist'], "
-              + "[role='tabpanel'], [aria-selected], button:not(.travel-map-flag-button)",
+              + "[role='tabpanel'], [aria-selected], button:not(.travel-map-flag-button, .travel-pickers button)",
           ).length,
-          labelledBy: section.querySelector(".about-working-loop")
-            ?.getAttribute("aria-labelledby"),
-          loopTitle: section.querySelector("#about-loop-title")?.textContent?.trim() ?? "",
+          labelledBy: loopElement?.getAttribute("aria-labelledby"),
+          loopTitle: loopElement.querySelector("#about-loop-title")?.textContent?.trim() ?? "",
           introduction: introductionElement ? {
             text: introductionElement.textContent?.replace(/\s+/g, " ").trim() ?? "",
             visible: visible(introductionElement),
@@ -985,7 +910,7 @@ test("Context path exposes one complete static reading order", { timeout: 15_000
             && (travelMapElement.compareDocumentPosition(loopElement)
               & Node.DOCUMENT_POSITION_FOLLOWING)
           ),
-          steps: Array.from(section.querySelectorAll(".about-loop-step")).map((step) => ({
+          steps: Array.from(loopElement.querySelectorAll(".about-loop-step")).map((step) => ({
             detail: step.querySelector(".about-loop-detail")?.textContent?.trim() ?? "",
             index: step.querySelector(".about-loop-index")?.textContent?.trim() ?? "",
             label: step.querySelector(".about-loop-label")?.textContent?.trim() ?? "",
@@ -1058,13 +983,10 @@ test("Context path exposes one complete static reading order", { timeout: 15_000
         ],
       );
       assert.equal(ledger.steps.every(({ detail, visible }) => detail.length > 0 && visible), true);
-      assert.deepEqual(ledger.introduction, {
-        text: "I'm Jaxon. I build agents and multimodal systems whose behavior can be observed, "
-          + "tested, and improved.",
-        visible: true,
-      });
+      assert.match(ledger.introduction.text, /I studied engineering in Nanjing and Singapore.*AI agents and multimodal systems/);
+      assert.equal(ledger.introduction.visible, true);
       assert.ok(ledger.travelMap);
-      assert.equal(ledger.travelMap.title, "Places leave a signal.");
+      assert.equal(ledger.travelMap.title, "Places I’ve been.");
       assert.equal(ledger.travelMap.svgRole, "img");
       assert.equal(ledger.travelMap.visible, true);
       assert.equal(ledger.travelMap.airportCount, generatedTravelData.counts.airports);
@@ -1072,10 +994,9 @@ test("Context path exposes one complete static reading order", { timeout: 15_000
       assert.equal(ledger.travelMap.compactDock, true);
       assert.deepEqual(ledger.travelMap.filterStatus, {
         label: "Map filter",
-        value: "All signals",
+        value: "All routes",
       });
-      assert.equal(generatedTravelData.counts.countries, 9);
-      assert.equal(ledger.travelMap.flagButtons.length, 9);
+      assert.equal(ledger.travelMap.flagButtons.length, generatedCountryCodes.length);
       assert.deepEqual(
         ledger.travelMap.flagButtons.map(({ filterValue }) => filterValue).sort(),
         generatedCountryCodes,
@@ -1094,7 +1015,7 @@ test("Context path exposes one complete static reading order", { timeout: 15_000
         )),
         true,
       );
-      assert.equal(ledger.travelMap.flagCount, 9);
+      assert.equal(ledger.travelMap.flagCount, generatedCountryCodes.length);
       assert.equal(ledger.travelMap.lineRoutesOnly, true);
       assert.equal(ledger.travelMap.routeCount, generatedTravelData.counts.routes);
       assert.equal(ledger.travelMap.routesUnique, true);
@@ -1111,7 +1032,7 @@ test("Context path exposes one complete static reading order", { timeout: 15_000
         /Flight segments|Airports reached|Approximately [\d,]+ kilometers flown/i,
       );
       assert.doesNotMatch(ledger.travelMap.copy, /Trace window|DATA LAYER/i);
-      assert.doesNotMatch(ledger.travelMap.copy, /Reset view/i);
+      assert.match(ledger.travelMap.copy, /Reset map/i);
     } finally {
       await context.close();
     }
@@ -1127,7 +1048,7 @@ test("desktop travel region rail stays below the map and magnifies without shift
     await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
     const rail = page.locator(".travel-map-flags-scroll");
     const flags = page.locator(".travel-map-flag-button");
-    assert.equal(await flags.count(), 9);
+    assert.equal(await flags.count(), generatedCountryCodes.length);
     assert.deepEqual(
       (await flags.evaluateAll((items) => (
         items.map((button) => (
@@ -1191,6 +1112,7 @@ test("desktop travel region rail stays below the map and magnifies without shift
       return {
         dockRect: rectSnapshot(element.closest(".travel-map-dock")?.getBoundingClientRect()),
         mapRect: rectSnapshot(document.querySelector(".travel-map-viewport")?.getBoundingClientRect()),
+        panelRect: rectSnapshot(document.querySelector(".travel-explorer")?.getBoundingClientRect()),
         entries,
         focusedCode: document.activeElement?.closest("li")
           ?.getAttribute("data-country-code") ?? null,
@@ -1240,10 +1162,10 @@ test("desktop travel region rail stays below the map and magnifies without shift
     const resting = await readDockState();
     assert.equal(resting.proximity, "idle");
     assert.equal(resting.focusedCode, null);
-    assert.equal(resting.itemLayout.length, 9);
+    assert.equal(resting.itemLayout.length, generatedCountryCodes.length);
     assert.equal(
       new Set(resting.itemLayout.map(({ itemRect }) => itemRect.left.toFixed(1))).size,
-      9,
+      generatedCountryCodes.length,
     );
     assert.equal(
       new Set(resting.itemLayout.map(({ itemRect }) => itemRect.top.toFixed(1))).size,
@@ -1256,7 +1178,8 @@ test("desktop travel region rail stays below the map and magnifies without shift
     );
     assert.ok(
       Math.abs(resting.dockRect.left - resting.mapRect.left) <= .75
-        && Math.abs(resting.dockRect.right - resting.mapRect.right) <= .75,
+        && Math.abs(resting.mapRect.right - resting.panelRect.left) <= .75
+        && Math.abs(resting.dockRect.right - resting.panelRect.right) <= .75,
       `desktop flag dock did not align with the map: ${JSON.stringify(resting)}`,
     );
     assert.ok(
@@ -1332,7 +1255,7 @@ test("desktop travel region rail stays below the map and magnifies without shift
   }
 });
 
-test("820px travel region rail renders one nine-column row", { timeout: 15_000 }, async () => {
+test("820px travel region rail renders one column per region", { timeout: 15_000 }, async () => {
   const { context, page } = await createReleasePageSession(browser, {
     viewport: { width: 820, height: 1180 },
   });
@@ -1368,8 +1291,8 @@ test("820px travel region rail renders one nine-column row", { timeout: 15_000 }
         selectedCount: items.filter((item) => item.getAttribute("data-selected") === "true").length,
       };
     });
-    assert.equal(geometry.itemCount, 9);
-    assert.equal(geometry.columnCount, 9);
+    assert.equal(geometry.itemCount, generatedCountryCodes.length);
+    assert.equal(geometry.columnCount, generatedCountryCodes.length);
     assert.equal(geometry.rowCount, 1);
     assert.deepEqual(geometry.filterValues, generatedCountryCodes);
     assert.equal(geometry.pressedCount, 0);
@@ -1428,19 +1351,19 @@ test("430px fine-pointer rail keeps fixed items and swaps ISO codes for names", 
         };
       })
     ));
-    assert.equal(fixedGeometry.length, 9);
-    assert.equal(new Set(fixedGeometry.map(({ item }) => item.left.toFixed(1))).size, 9);
+    assert.equal(fixedGeometry.length, generatedCountryCodes.length);
+    assert.equal(new Set(fixedGeometry.map(({ item }) => item.left.toFixed(1))).size, generatedCountryCodes.length);
     assert.equal(new Set(fixedGeometry.map(({ item }) => item.top.toFixed(1))).size, 1);
     assert.equal(
       fixedGeometry.every(({ button, item }) => (
         button
-        && Math.abs(button.width - 64) <= .75
-        && Math.abs(button.height - 52) <= .75
-        && Math.abs(item.width - 64) <= .75
-        && Math.abs(item.height - 52) <= .75
+        && Math.abs(button.width - 88) <= .75
+        && Math.abs(button.height - 60) <= .75
+        && Math.abs(item.width - 88) <= .75
+        && Math.abs(item.height - 60) <= .75
       )),
       true,
-      `fine-pointer rail changed its 64x52 footprint: ${JSON.stringify(fixedGeometry)}`,
+      `fine-pointer rail changed its readable 88x60 footprint: ${JSON.stringify(fixedGeometry)}`,
     );
     const dividerClearance = await rail.evaluate((element) => {
       const railRect = element.getBoundingClientRect();
@@ -1490,11 +1413,11 @@ test("430px fine-pointer rail keeps fixed items and swaps ISO codes for names", 
     const assertFixedChina = (state, label) => {
       assert.ok(state.itemSize, `${label} missed item geometry`);
       assert.ok(
-        Math.abs(state.itemSize.width - 64) <= .75
-          && Math.abs(state.itemSize.height - 52) <= .75
-          && Math.abs(state.buttonSize.width - 64) <= .75
-          && Math.abs(state.buttonSize.height - 52) <= .75,
-        `${label} changed the 64x52 footprint: ${JSON.stringify(state)}`,
+        Math.abs(state.itemSize.width - 88) <= .75
+          && Math.abs(state.itemSize.height - 60) <= .75
+          && Math.abs(state.buttonSize.width - 88) <= .75
+          && Math.abs(state.buttonSize.height - 60) <= .75,
+        `${label} changed the readable 88x60 footprint: ${JSON.stringify(state)}`,
       );
     };
     const assertNameHidden = (state, label) => {
@@ -1567,7 +1490,7 @@ test("430px fine-pointer rail keeps fixed items and swaps ISO codes for names", 
   }
 });
 
-test("430px touch travel map rests on native rail scrolling without moving the focus view", { timeout: 30_000 }, async () => {
+test("430px touch travel map uses native rail scrolling and focuses selected routes", { timeout: 30_000 }, async () => {
   const { context, page } = await createReleasePageSession(browser, {
     deviceScaleFactor: 3,
     hasTouch: true,
@@ -1608,7 +1531,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       && Number.parseFloat(getComputedStyle(
         document.querySelector(".travel-map-canvas"),
       ).opacity) >= 0.99
-      && getComputedStyle(document.querySelector(".travel-map-loading")).display === "none"
+      && !document.querySelector(".travel-map-loading")
     ));
 
     const dock = page.locator(".travel-map-dock");
@@ -1618,7 +1541,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
     const australia = page.getByRole("button", { exact: true, name: "Australia" });
     await dock.scrollIntoViewIfNeeded();
 
-    assert.equal(await flagButtons.count(), 9);
+    assert.equal(await flagButtons.count(), generatedCountryCodes.length);
     assert.equal(await china.count(), 1);
     assert.equal(await australia.count(), 1);
 
@@ -1664,8 +1587,8 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       };
     });
     assert.equal(mobileGeometry.dockContained, true);
-    assert.equal(mobileGeometry.itemCount, 9);
-    assert.equal(mobileGeometry.columnCount, 9);
+    assert.equal(mobileGeometry.itemCount, generatedCountryCodes.length);
+    assert.equal(mobileGeometry.columnCount, generatedCountryCodes.length);
     assert.equal(mobileGeometry.rowCount, 1);
     assert.equal(mobileGeometry.dockProximity, "idle");
     assert.equal(mobileGeometry.scrollOverflowX, "auto");
@@ -1740,9 +1663,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
           ?.textContent?.trim() ?? "",
         focusedFilterValue: activeElement?.closest("li")
           ?.getAttribute("data-filter-value") ?? null,
-        loadingDisplay: getComputedStyle(
-          figure.querySelector(".travel-map-loading"),
-        ).display,
+        loading: Boolean(figure.querySelector(".travel-map-loading")),
         mapCanvasOpacity: Number.parseFloat(getComputedStyle(
           figure.querySelector(".travel-map-canvas"),
         ).opacity),
@@ -1756,8 +1677,8 @@ test("430px touch travel map rests on native rail scrolling without moving the f
     });
     const initial = await readMapState();
     assert.equal(initial.filterActive, "false");
-    assert.equal(initial.filterStatus, "All signals");
-    assert.equal(initial.loadingDisplay, "none");
+    assert.equal(initial.filterStatus, "All routes");
+    assert.equal(initial.loading, false);
     assert.equal(initial.mapCanvasOpacity, 1);
     assert.equal(initial.mapReady, "true");
     assert.equal(initial.mapView, "focus");
@@ -1797,7 +1718,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       assert.equal(state.filterActive, "true");
       assert.equal(state.filterStatus, countryName);
       assert.equal(state.mapView, "focus");
-      assert.equal(state.viewBox, initial.viewBox);
+      assert.notEqual(state.viewBox, initial.viewBox);
       assert.deepEqual(state.selectedValues, [countryCode]);
       assert.deepEqual(
         state.buttonStates.filter(({ ariaPressed }) => ariaPressed === "true")
@@ -1809,7 +1730,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
     };
     const assertCleared = (state) => {
       assert.equal(state.filterActive, "false");
-      assert.equal(state.filterStatus, "All signals");
+      assert.equal(state.filterStatus, "All routes");
       assert.equal(state.mapView, "focus");
       assert.equal(state.viewBox, initial.viewBox);
       assert.deepEqual(state.selectedValues, []);
@@ -1827,6 +1748,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       document.querySelector('.travel-map-flags li[data-country-code="CN"] button')
         ?.getAttribute("aria-pressed") === "true"
     ));
+    await page.waitForTimeout(360);
     assertSelectedCountry(await readMapState(), "CN", "China");
 
     await china.tap();
@@ -1834,6 +1756,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       document.querySelector('.travel-map-flags li[data-country-code="CN"] button')
         ?.getAttribute("aria-pressed") === "false"
     ));
+    await page.waitForTimeout(360);
     assertCleared(await readMapState());
 
     await australia.scrollIntoViewIfNeeded();
@@ -1842,6 +1765,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       document.querySelector('.travel-map-flags li[data-country-code="AU"] button')
         ?.getAttribute("aria-pressed") === "true"
     ));
+    await page.waitForTimeout(360);
     assertSelectedCountry(await readMapState(), "AU", "Australia");
 
     await australia.tap();
@@ -1849,6 +1773,7 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       document.querySelector('.travel-map-flags li[data-country-code="AU"] button')
         ?.getAttribute("aria-pressed") === "false"
     ));
+    await page.waitForTimeout(360);
     assertCleared(await readMapState());
 
     await china.scrollIntoViewIfNeeded();
@@ -1862,9 +1787,138 @@ test("430px touch travel map rests on native rail scrolling without moving the f
       document.querySelector('.travel-map-flags li[data-country-code="CN"] button')
         ?.getAttribute("aria-pressed") === "false"
     ));
+    await page.waitForTimeout(360);
     const escaped = await readMapState();
     assertCleared(escaped);
     assert.equal(escaped.focusedFilterValue, "CN");
+  } finally {
+    await context.close();
+  }
+});
+
+test("direct travel navigation keeps the section heading clear of the fixed header", async () => {
+  const { context, page } = await createReleasePageSession(browser, { viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(origin, { waitUntil: "load" });
+    await page.getByRole("button", { name: "Open navigation menu" }).click();
+    await page.locator('#primary-navigation a[href="#travel"]').click();
+    await page.waitForFunction(() => (
+      location.hash === "#travel"
+      && document.activeElement.id === "travel"
+      && Math.abs(document.querySelector("#travel").getBoundingClientRect().top) <= 1
+    ), null, { timeout: 3000 });
+    const header = await page.locator(".site-header").boundingBox();
+    const kicker = await page.locator(".travel-map-kicker").boundingBox();
+    assert.ok(kicker.y >= header.y + header.height);
+  } finally {
+    await context.close();
+  }
+});
+
+test("map selections, school links and direct taps share the same flight data", { timeout: 20_000 }, async () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    const { context, page } = await createReleasePageSession(browser, {
+      viewport, reducedMotion: "reduce", hasTouch: true,
+    });
+    try {
+      page.setDefaultTimeout(3500);
+      await page.goto(origin, { waitUntil: "load" });
+      await page.waitForSelector('[data-map-ready="true"]');
+      const airport = page.getByRole("combobox", { name: "Explore an airport" });
+      const route = page.getByRole("combobox", { name: "Explore a route" });
+      const reset = page.getByRole("button", { name: "Reset map" });
+      const story = page.locator(".travel-story");
+      const map = page.locator(".travel-map-canvas");
+      const overview = await map.getAttribute("viewBox");
+      const count = generatedTravelData.routes.find(item => item.from === "HGH" && item.to === "XIY").count;
+      await page.getByRole("button", { name: "Singapore", exact: true }).tap();
+      assert.match(await story.innerText(), /Nanyang Technological University/);
+      assert.match(await story.innerText(), /Hangzhou, Wuhan, and Xi'an/);
+      assert.equal(await route.locator("option").count(), 4);
+      await airport.selectOption("SIN");
+      assert.match(await story.innerText(), /Singapore · SIN/);
+      await route.selectOption("SIN-XIY");
+      assert.match(await story.innerText(), /Singapore – Xi'an/);
+      assert.equal(await map.locator('.travel-map-route[data-emphasis="active"]').count(), 1);
+      assert.equal(await map.locator('.travel-map-airport[data-emphasis="active"]').count(), 2);
+      await reset.click();
+      assert.equal(await airport.inputValue(), "");
+      assert.equal(await route.inputValue(), "");
+      assert.equal(await map.getAttribute("viewBox"), overview);
+      for (const [code, school] of [["NKG", "Southeast University"], ["SIN", "Nanyang Technological University"]]) {
+        await page.locator(`[data-airport-link="${code}"]`).click();
+        await page.waitForFunction(value => document.querySelector(".travel-pickers select").value === value, code);
+        assert.ok((await story.innerText()).includes(school));
+        const bounds = await map.boundingBox();
+        const header = await page.locator(".site-header").boundingBox();
+        assert.ok(bounds.y >= header.y + header.height - 1);
+        await reset.click();
+      }
+      await map.evaluate(element => element.scrollIntoView({ block: "center" }));
+      const dot = await map.locator('[data-iata="SIN"] .travel-map-airport-point').boundingBox();
+      await page.touchscreen.tap(dot.x + dot.width / 2, dot.y + dot.height / 2);
+      assert.equal(await airport.inputValue(), "SIN");
+      await reset.click();
+      await map.evaluate(element => element.scrollIntoView({ block: "center" }));
+      const point = await map.locator('[data-route-key="CNS-MEL"] path').evaluate(path => {
+        const mid = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        return { x: mid.x, y: mid.y };
+      });
+      await page.touchscreen.tap(point.x, point.y);
+      assert.equal(await route.inputValue(), "CNS-MEL");
+      await route.selectOption("HGH-XIY");
+      assert.ok((await story.innerText()).includes(`${count} flights`));
+      for (const key of ["BKI-TWU", "CJU-HGH", "HGH-HKG", "SIN-XIY", "HGH-NRT", "NKG-XIY", "PVG-XIY"]) {
+        await route.selectOption(key);
+        const valid = await page.locator(".travel-map-viewport").evaluate(container => {
+          const bounds = container.getBoundingClientRect();
+          const rectangles = selector => [...container.querySelectorAll(selector)].map(el => el.getBoundingClientRect());
+          const pins = rectangles(".travel-pin");
+          const dots = rectangles('.travel-map-airport[data-emphasis="active"] .travel-map-airport-point');
+          const disjoint = (first, second) => first.right <= second.left || first.left >= second.right
+            || first.top >= second.bottom || first.bottom <= second.top;
+          const still = [...container.querySelectorAll(".travel-pin")].every(pin => (
+            getComputedStyle(pin).transitionProperty === "none" && pin.getAnimations().length === 0
+          ));
+          return still && pins.length === 2 && disjoint(...pins) && pins.every(pin => (
+            pin.left >= bounds.left && pin.top >= bounds.top
+            && pin.right <= bounds.right && pin.bottom <= bounds.bottom
+            && dots.every(dot => disjoint(dot, pin))
+          ));
+        });
+        assert.ok(valid, `${viewport.width}px clipped a label or covered an endpoint on ${key}`);
+      }
+      await route.press("Escape");
+      assert.equal(await reset.isDisabled(), true);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("copy email reports success and selects the address if clipboard access fails", async () => {
+  const { context, page } = await createReleasePageSession(browser, { viewport: { width: 360, height: 800 } });
+  try {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          async writeText(text) {
+            if (window.copiedEmail) throw new Error("Clipboard unavailable");
+            window.copiedEmail = text;
+          },
+        },
+      });
+    });
+    await page.goto(`${origin}/#contact`, { waitUntil: "load" });
+    const copy = page.locator(".copy-email");
+    await copy.click({ timeout: 3000 });
+    assert.equal(await page.evaluate(() => window.copiedEmail), "jaxonhu01@gmail.com");
+    assert.equal(await copy.innerText(), "Copied!");
+    await copy.click();
+    assert.equal(await copy.innerText(), "Select and copy manually");
+    assert.equal(await page.evaluate(() => getSelection().toString()), "jaxonhu01@gmail.com");
+    assert.equal(await page.locator(".contact-primary a").getAttribute("href"), "mailto:jaxonhu01@gmail.com");
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
   } finally {
     await context.close();
   }
@@ -2115,7 +2169,7 @@ test("mobile navigation separates pointer focus from keyboard focus", { timeout:
     assert.equal(keyboardFocus.outlineStyle, "none", "mobile link kept the clipped external outline");
     assert.match(
       keyboardFocus.boxShadow,
-      /rgb\(79, 247, 213\).*0px 0px 0px 2px inset/,
+      /rgb\(255, 119, 46\).*0px 0px 0px 2px inset/,
       "mobile link did not receive the inset focus ring",
     );
 
@@ -2203,7 +2257,13 @@ test("mobile menu reveals links with progressive transition delays", { timeout: 
       ))
     ));
 
-    assert.deepEqual(delays, [0, 0.12, 0.24, 0.36, 0.48]);
+    assert.deepEqual(delays, [0, 0.02, 0.04, 0.06, 0.08, 0.1]);
+    const total = await page.locator("#primary-navigation a").last().evaluate(link => {
+      const style = getComputedStyle(link);
+      const times = value => Math.max(...value.split(",").map(Number.parseFloat));
+      return times(style.transitionDuration) + times(style.transitionDelay);
+    });
+    assert.ok(total <= .3);
   } finally {
     await context.close();
   }
@@ -2384,12 +2444,14 @@ test("browser history restores section state and sequential focus", { timeout: 1
       }
     };
 
-    const experienceLink = page.locator('a[href="#experience"]').first();
-    const researchLink = page.locator('a[href="#research"]').first();
+    const experienceLink = page.locator('.atlas-index a[href="#experience"]');
+    const researchLink = page.locator('#primary-navigation a[href="#research"]');
 
     await experienceLink.click();
     await waitForNavigationState("#experience", "experience");
+    await page.waitForFunction(() => Math.abs(document.getElementById("experience").getBoundingClientRect().top) < 1);
 
+    await page.getByRole("button", { name: "Open navigation menu" }).click();
     await researchLink.click();
     await waitForNavigationState("#research", "research");
 
@@ -2446,6 +2508,7 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
     { width: 901, height: 800 },
     { width: 1100, height: 800 },
     { width: 1101, height: 800 },
+    { width: 1200, height: 850 },
     { width: 1279, height: 800 },
     { width: 1280, height: 800 },
   ];
@@ -2465,13 +2528,13 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
       const geometry = await measurePageGeometry(page, {
         cta: ".hero-cta",
         name: ".hero-name",
-        portrait: ".hero-pixel-portrait",
+        globe: ".atlas-frame",
       });
       const responsiveDetails = await page.evaluate(() => {
-        const ctaLabel = document.querySelector(".hero-cta > span:first-child");
+        const ctaLabel = document.querySelector(".hero-cta .atlas-label");
         const contact = document.querySelector(".contact-socials");
-        const contactMarquee = document.querySelector(".contact-marquee-window");
-        const contactSummary = document.querySelector(".contact-marquee-summary");
+        const copyEmail = document.querySelector(".copy-email");
+        const contactIntroduction = document.querySelector(".contact-introduction");
         const ctaRange = document.createRange();
         if (ctaLabel) ctaRange.selectNodeContents(ctaLabel);
         const educationColumn = document.querySelector(".education-column");
@@ -2480,9 +2543,19 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
           document.querySelectorAll(".endpoint-copy b, .endpoint-copy small"),
         ).filter((label) => label.scrollWidth > label.clientWidth + 1)
           .map((label) => label.textContent?.trim() ?? "");
+        const clippedRegions = innerWidth > 900 ? Array.from(
+          document.querySelectorAll(".travel-map-country-name"),
+        ).filter(label => {
+          const rect = label.getBoundingClientRect();
+          const parent = label.closest("button").getBoundingClientRect();
+          return !rect.width || label.scrollWidth > label.clientWidth + 1
+            || rect.left < parent.left || rect.right > parent.right
+            || rect.top < parent.top || rect.bottom > parent.bottom;
+        }).map(label => label.textContent) : [];
         const clippedNavigationLabels = innerWidth > 900 ? Array.from(
           document.querySelectorAll("#primary-navigation a"),
-        ).filter((label) => label.scrollWidth > label.clientWidth + 1)
+        ).filter((label) => label.scrollWidth > label.clientWidth + 1
+          || label.getBoundingClientRect().right > document.querySelector(".site-header").getBoundingClientRect().right + 1)
           .map((label) => label.textContent?.trim() ?? "") : [];
         const experienceLogoMetrics = Array.from(
           document.querySelectorAll(".experience-entry-heading, .experience-group-heading"),
@@ -2541,17 +2614,13 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
         return {
           clippedContactLabels,
           clippedNavigationLabels,
-          contactMarqueeVisible: (() => {
-            const rect = contactMarquee?.getBoundingClientRect();
-            return Boolean(
-              rect
-              && rect.width > 10
-              && rect.height > 10
-              && getComputedStyle(contactMarquee).display !== "none"
-            );
+          clippedRegions,
+          copyEmailVisible: (() => {
+            const rect = copyEmail?.getBoundingClientRect();
+            return Boolean(rect && rect.width >= 44 && rect.height >= 44);
           })(),
-          contactSummaryVisible: (() => {
-            const rect = contactSummary?.getBoundingClientRect();
+          contactIntroductionVisible: (() => {
+            const rect = contactIntroduction?.getBoundingClientRect();
             return Boolean(rect && rect.width > 10 && rect.height > 10);
           })(),
           contactColumnCount: getComputedStyle(contact)
@@ -2566,27 +2635,27 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
             : null,
           heroCtaLineCount: ctaLabel ? ctaRange.getClientRects().length : 0,
           navCursorGeometry,
-          portraitCanvasCount: document.querySelectorAll(".hero-pixel-canvas").length,
-          portraitFallbackCount: document.querySelectorAll(".hero-portrait-fallback").length,
+          globeCanvasCount: document.querySelectorAll(".atlas-globe").length,
+          globeFallbackCount: document.querySelectorAll(".atlas-poster").length,
           terminalCount: document.querySelectorAll(".hero-terminal").length,
         };
       });
       const {
         cta,
         name,
-        portrait,
+        globe,
       } = geometry.boxes;
       const metrics = {
         clientWidth: geometry.clientWidth,
         ...responsiveDetails,
         intersections: {
-          ctaPortrait: intersectionArea(cta, portrait),
-          namePortrait: intersectionArea(name, portrait),
+          ctaGlobe: intersectionArea(cta, globe),
+          nameGlobe: intersectionArea(name, globe),
         },
         cta,
         name,
         scrollWidth: geometry.scrollWidth,
-        portrait,
+        globe,
       };
 
       assert.equal(
@@ -2599,6 +2668,7 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
         [],
         `${viewport.width}px clipped contact labels: ${metrics.clippedContactLabels.join(", ")}`,
       );
+      assert.deepEqual(metrics.clippedRegions, [], `${viewport.width}px truncated a region name`);
       assert.deepEqual(
         metrics.clippedNavigationLabels,
         [],
@@ -2614,24 +2684,24 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
         );
       }
       assert.equal(
-        metrics.contactMarqueeVisible,
+        metrics.copyEmailVisible,
         true,
-        `${viewport.width}px hid the contact marquee at a responsive boundary`,
+        `${viewport.width}px hid the copy email action at a responsive boundary`,
       );
       assert.equal(
-        metrics.contactSummaryVisible,
-        false,
-        `${viewport.width}px exposed the accessible contact summary at a responsive boundary`,
+        metrics.contactIntroductionVisible,
+        true,
+        `${viewport.width}px hid the static contact invitation at a responsive boundary`,
       );
       assert.equal(
         metrics.contactColumnCount,
-        viewport.width <= 760 ? 1 : viewport.width < 1280 ? 2 : 4,
+        viewport.width <= 760 ? 1 : 2,
         `${viewport.width}px used ${metrics.contactColumnCount} contact columns`,
       );
-      assert.equal(metrics.portraitCanvasCount, 1);
-      assert.equal(metrics.portraitFallbackCount, 1);
+      assert.equal(metrics.globeCanvasCount, 1);
+      assert.equal(metrics.globeFallbackCount, 1);
       assert.equal(metrics.terminalCount, 0);
-      assert.ok(metrics.portrait.width > 0 && metrics.portrait.height > 0);
+      assert.ok(metrics.globe.width > 0 && metrics.globe.height > 0);
       assert.equal(
         metrics.heroCtaLineCount,
         1,
@@ -2639,10 +2709,10 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
       );
       if (viewport.width <= 900) {
         assert.ok(
-          metrics.name.bottom <= metrics.portrait.top + 1
-            && metrics.portrait.bottom <= metrics.cta.top + 1,
-          `${viewport.width}px mobile Hero order was not JAXON → portrait → CTA: `
-            + `${JSON.stringify({ cta: metrics.cta, name: metrics.name, portrait: metrics.portrait })}`,
+          metrics.name.bottom <= metrics.cta.top + 1
+            && metrics.cta.bottom <= metrics.globe.top + 1,
+          `${viewport.width}px mobile Hero order was not name → index → globe: `
+            + `${JSON.stringify({ cta: metrics.cta, name: metrics.name, globe: metrics.globe })}`,
         );
       }
       if (viewport.width <= 760) {
@@ -2692,7 +2762,7 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
     const left = samples.get(leftWidth);
     const right = samples.get(rightWidth);
 
-    for (const element of ["name", "portrait"]) {
+    for (const element of ["name", "globe"]) {
       for (const metric of ["top", "width", "height"]) {
         assert.ok(
           Math.abs(left[element][metric] - right[element][metric]) <= 4,
@@ -2701,8 +2771,8 @@ test("responsive boundary pairs stay usable and continuous", { timeout: 45_000 }
         );
       }
     }
-    assert.equal(left.portraitCanvasCount, right.portraitCanvasCount);
-    assert.equal(left.portraitFallbackCount, right.portraitFallbackCount);
+    assert.equal(left.globeCanvasCount, right.globeCanvasCount);
+    assert.equal(left.globeFallbackCount, right.globeFallbackCount);
   }
 });
 
@@ -2713,6 +2783,8 @@ test("desktop active navigation brackets hug the label without changing its name
 
   try {
     await page.goto(origin, { timeout: 5_000, waitUntil: "load" });
+    const menu = page.getByRole("button", { name: "Open navigation menu" });
+    await menu.click();
     const foundationsLink = page.getByRole("link", { name: "FOUNDATIONS", exact: true });
     assert.equal(await foundationsLink.count(), 1);
     await foundationsLink.click();
@@ -2721,6 +2793,8 @@ test("desktop active navigation brackets hug the label without changing its name
         ?.getAttribute("aria-current") === "location"
     ));
 
+    await page.waitForFunction(() => Math.abs(document.querySelector("#foundations").getBoundingClientRect().top) < 1);
+    await menu.click();
     const geometry = await foundationsLink.evaluate((link) => {
       const label = link.querySelector(".nav-link-label");
       const cursors = link.querySelectorAll(".nav-link-cursor");
@@ -2898,6 +2972,7 @@ test("static 404 returns home without requesting an unavailable RSC route", { ti
       {
         navigation: [
           "/#about",
+          "/#travel",
           "/#experience",
           "/#foundations",
           "/#research",

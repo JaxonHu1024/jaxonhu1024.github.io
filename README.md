@@ -1,11 +1,11 @@
-# JAXON — Signal Typography Portfolio
+# Jaxon Hu — Flight Atlas
 
 **English** · [简体中文](./README_zh.md)
 
-> Turning model capability into real-world systems.
+> I build AI systems. Let me show you where I’ve been.
 
 Source for [jaxonhu1024.github.io](https://jaxonhu1024.github.io) — a single-page,
-signal-driven personal portfolio. The site is server-rendered, exported to a
+personal portfolio with an interactive flight globe. The site is server-rendered, exported to a
 fully static bundle, and deployed to GitHub Pages by CI. Build artifacts are
 never committed; the privacy-safe travel aggregate is intentionally tracked so
 the same reviewed data ships from every clean checkout.
@@ -23,6 +23,10 @@ the same reviewed data ships from every clean checkout.
 
 ## Highlights
 
+- **Flight atlas.** Drag the globe or use the arrow keys. **Open map** switches
+  to a relief map with the same route selected. Use + and − to zoom, Home to
+  reset the camera and Escape to return to the globe. The airport and route
+  totals link to the detailed filters. A poster remains visible without scripts.
 - **Static by default.** The page is server-rendered through a Cloudflare Worker
   entry, then exported to plain HTML — content needs no client JavaScript to read.
 - **Accessible motion.** Ambient hero and research animations pause off-screen via
@@ -33,8 +37,9 @@ the same reviewed data ships from every clean checkout.
   throughout.
 - **Static release metadata.** Canonical, Open Graph, Twitter Card, robots, and
   sitemap output are deterministic for the GitHub Pages origin.
-- **Privacy-safe travel footprint.** A build-time Flighty import publishes only
-  aggregate airport and corridor data; raw itinerary details remain local.
+- **Travel map.** Open `#travel` to explore flights by region, airport or route.
+  The school links highlight Nanjing and Singapore. The static map and mobile menu
+  stay available while scripts load. Only aggregate flight data ships with the site.
 
 ## Prerequisites
 
@@ -92,15 +97,22 @@ npm run travel:sync -- /path/to/FlightyExport.csv
 npm run verify
 ```
 
-The importer merges repeated and reverse-direction flight segments into one
-corridor, marks a corridor as bidirectional only when both directions occur, and
-writes the minimal public projection to `app/data/travel.generated.json`. That
+The importer sorts each pair of IATA codes. Repeated flights and return flights
+share one route and one line in each view. Different airports in the same city
+remain separate. The importer writes the minimal public projection to `app/data/travel.generated.json`. That
 projection contains only airport/country/corridor counts, airport display
 coordinates and visit counts, plus corridor counts/directionality. Flights dated after the sync date are
 excluded, and ordinary builds never read the private CSV. Airport metadata comes
 from the public-domain [OurAirports data set](https://ourairports.com/data/), and
 the solid base map is derived from public-domain [Natural Earth data](https://www.naturalearthdata.com/).
 See [`data/private/README.md`](./data/private/README.md) for the local update flow.
+
+The relief layer is local. To rebuild it, use Mapzen Terrarium tiles at zoom 5
+with columns 16–31 and rows 8–22, saved as `<column>-<row>.png`. Run
+`node scripts/build-atlas-relief.mjs <tile-directory> public/assets/atlas-relief.webp`
+with `sharp` installed. The texture covers 0°–180° E and 66° N–54° S.
+The contours are stylized. The aircraft animation illustrates a connection
+between airports and does not represent a recorded track or live flight.
 
 ## Deployment
 
@@ -115,9 +127,9 @@ Every push to `main` runs [`.github/workflows/deploy-pages.yml`](./.github/workf
 
 ```
 app/                  Page source, React components, and styling
-├─ components/        Navigation, pixel portrait, and research visuals
+├─ components/        Navigation, flight atlas, travel map and research visuals
 ├─ data/              Privacy-safe generated travel aggregate
-├─ lib/               Cancellable-scroll and motion helpers
+├─ lib/               Globe projection, flight data, scrolling and motion
 ├─ layout.tsx         Root layout + static release metadata
 ├─ page.tsx           Single-page portfolio content
 └─ globals.css        Dark signal design system

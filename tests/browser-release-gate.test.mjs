@@ -103,6 +103,7 @@ async function validateNotFoundViewport(viewport) {
     assert.equal(await page.locator(".site-header .wordmark").getAttribute("href"), "/");
     const expectedNavigationLinks = [
       { href: "/#about", label: "ABOUT" },
+      { href: "/#travel", label: "TRAVEL" },
       { href: "/#experience", label: "EXPERIENCE" },
       { href: "/#foundations", label: "FOUNDATIONS" },
       { href: "/#research", label: "RESEARCH" },
@@ -116,12 +117,14 @@ async function validateNotFoundViewport(viewport) {
     );
     assert.deepEqual(await readNavigationLinks(), expectedNavigationLinks);
 
-    if (viewport.width <= 900) {
+    {
       const menuButton = page.locator('button[aria-controls="primary-navigation"]');
       assert.equal(await menuButton.getAttribute("aria-label"), "Open navigation menu");
+      assert.equal((await menuButton.textContent())?.trim(), "Menu");
       await menuButton.click();
       assert.equal(await menuButton.getAttribute("aria-expanded"), "true");
       assert.equal(await menuButton.getAttribute("aria-label"), "Close navigation menu");
+      assert.equal((await menuButton.textContent())?.trim(), "Close");
       assert.deepEqual(await readNavigationLinks(), expectedNavigationLinks);
       await page.waitForFunction(() => (
         getComputedStyle(document.querySelector("#primary-navigation")).visibility === "visible"
@@ -145,6 +148,7 @@ async function validateNotFoundViewport(viewport) {
       await menuButton.click();
       assert.equal(await menuButton.getAttribute("aria-expanded"), "false");
       assert.equal(await menuButton.getAttribute("aria-label"), "Open navigation menu");
+      assert.equal((await menuButton.textContent())?.trim(), "Menu");
       await page.waitForFunction(() => (
         getComputedStyle(document.querySelector("#primary-navigation")).visibility === "hidden"
       ));
@@ -203,7 +207,8 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         document.querySelector("#hero")?.getAttribute("data-section-visible") === "true"
       ), null, { timeout: 3_000 });
       await page.waitForFunction(() => (
-        document.querySelector(".hero-pixel-canvas")?.getAttribute("data-pixelated-ready") === "true"
+        document.querySelector(".atlas-globe")?.getAttribute("data-globe-ready") === "true"
+        && getComputedStyle(document.querySelector(".atlas-globe")).opacity === "1"
       ), null, { timeout: 3_000 });
       await page.waitForFunction((expectedView) => (
         document.querySelector(".about-travel")?.getAttribute("data-map-ready") === "true"
@@ -211,7 +216,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         && Number.parseFloat(getComputedStyle(
           document.querySelector(".travel-map-canvas"),
         ).opacity) === 1
-        && getComputedStyle(document.querySelector(".travel-map-loading")).display === "none"
+        && !document.querySelector(".travel-map-loading")
       ), "focus", { timeout: 3_000 });
 
       const geometry = await measurePageGeometry(page, {
@@ -219,7 +224,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         header: ".site-header",
         heroCta: ".hero-cta",
         heroName: ".hero-name",
-        heroPortrait: ".hero-pixel-portrait",
+        heroGlobe: ".atlas-frame",
         heroPositioning: ".hero-positioning",
       });
       const {
@@ -227,7 +232,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         header,
         heroCta,
         heroName,
-        heroPortrait,
+        heroGlobe,
         heroPositioning,
       } = geometry.boxes;
       const initialLayout = {
@@ -236,12 +241,12 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         header,
         hero: {
           ctaHeight: heroCta?.height ?? 0,
-          namePortraitIntersection: intersectionArea(heroName, heroPortrait),
-          portraitCtaIntersection: intersectionArea(heroPortrait, heroCta),
+          nameGlobeIntersection: intersectionArea(heroName, heroGlobe),
+          globeCtaIntersection: intersectionArea(heroGlobe, heroCta),
         },
         heroCta,
         heroName,
-        heroPortrait,
+        heroGlobe,
         heroPositioning,
         scrollWidth: geometry.scrollWidth,
       };
@@ -259,60 +264,31 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         ).visibility,
         visibility: element.getAttribute("data-trace-visibility"),
       }));
-      const portraitLayout = await page.locator(".hero-pixel-portrait").evaluate((portrait) => {
-        const canvas = portrait.querySelector(".hero-pixel-canvas");
-        const bounds = canvas?.getBoundingClientRect();
-        const context = canvas?.getContext("2d");
-        const cellSize = Number.parseFloat(canvas?.dataset.cellSize ?? "0");
-        let backgroundCenters = 0;
-        let sampledCenters = 0;
-
-        if (canvas && bounds && context && cellSize > 0) {
-          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-          const scaleX = canvas.width / bounds.width;
-          const scaleY = canvas.height / bounds.height;
-          for (let y = cellSize / 2; y < bounds.height; y += cellSize) {
-            for (let x = cellSize / 2; x < bounds.width; x += cellSize) {
-              const sampleX = Math.min(canvas.width - 1, Math.floor(x * scaleX));
-              const sampleY = Math.min(canvas.height - 1, Math.floor(y * scaleY));
-              const offset = (sampleY * canvas.width + sampleX) * 4;
-              sampledCenters += 1;
-              if (
-                pixels[offset] === 5
-                && pixels[offset + 1] === 7
-                && pixels[offset + 2] === 11
-              ) {
-                backgroundCenters += 1;
-              }
-            }
-          }
+      const globeLayout = await page.locator(".atlas-frame").evaluate(frame => {
+        const canvas = frame.querySelector(".atlas-globe");
+        const poster = frame.querySelector(".atlas-poster");
+        const context = canvas.getContext("2d");
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        let orange = 0;
+        let terrain = 0;
+        for (let offset = 0; offset < pixels.length; offset += 4) {
+          if (pixels[offset] > 160 && pixels[offset] > pixels[offset + 1] * 1.3) orange++;
+          if (pixels[offset + 2] > 22 && pixels[offset + 2] > pixels[offset]) terrain++;
         }
-
         return {
-          canvasCount: portrait.querySelectorAll(".hero-pixel-canvas").length,
-          cellSize: canvas?.dataset.cellSize,
-          fallbackCount: portrait.querySelectorAll(".hero-portrait-fallback").length,
-          fallbackHeight: portrait.querySelector(".hero-portrait-fallback")?.getAttribute("height"),
-          fallbackSource: portrait.querySelector(".hero-portrait-fallback")?.getAttribute("src"),
-          fallbackWidth: portrait.querySelector(".hero-portrait-fallback")?.getAttribute("width"),
-          idleBackgroundCenterRatio: sampledCenters > 0
-            ? backgroundCenters / sampledCenters
-            : null,
-          maxFps: canvas?.dataset.maxFps,
-          interactive: canvas?.dataset.interactive,
-          maskImage: getComputedStyle(portrait).maskImage,
-          opacity: getComputedStyle(portrait).opacity,
-          pointerEvents: getComputedStyle(portrait).pointerEvents,
-          ready: canvas?.dataset.pixelatedReady,
-          terminalButtonCount: document.querySelectorAll(".terminal-button").length,
-          terminalCount: document.querySelectorAll(".hero-terminal").length,
-          touchAction: canvas ? getComputedStyle(canvas).touchAction : null,
-          visible: getComputedStyle(portrait).visibility !== "hidden",
+          ready: canvas.dataset.globeReady,
+          touchAction: getComputedStyle(canvas).touchAction,
+          posterLoaded: poster.naturalWidth === 960 && poster.naturalHeight === 960,
+          routesPainted: orange > 12,
+          terrainPainted: terrain > canvas.width * canvas.height * .025,
+          plane: canvas.dataset.plane,
+          dimensions: canvas.width === canvas.height && frame.clientWidth === frame.clientHeight,
+          visible: getComputedStyle(frame).visibility === "visible" && getComputedStyle(canvas).opacity === "1",
         };
       });
       const heroFlow = await page.evaluate(() => {
         const cta = document.querySelector(".hero-cta");
-        const ctaLabel = cta?.querySelector(":scope > span:first-child");
+        const ctaLabel = cta?.querySelector(".atlas-label");
         const ctaRange = document.createRange();
         if (ctaLabel) ctaRange.selectNodeContents(ctaLabel);
         const ctaRect = cta?.getBoundingClientRect();
@@ -332,8 +308,11 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         const contact = document.querySelector("#contact");
         const directory = document.querySelector("#contact .contact-directory");
         const footer = document.querySelector("#contact .site-footer");
-        const marqueeWindow = document.querySelector(".contact-marquee-window");
-        const summary = document.querySelector(".contact-marquee-summary");
+        const copy = document.querySelector(".copy-email");
+        const heading = document.querySelector(".contact-heading");
+        const headline = document.querySelector(".contact-headline");
+        const introduction = document.querySelector(".contact-introduction");
+        const primaryLink = document.querySelector(".contact-primary a");
         const isVisible = (element) => {
           if (!element) return false;
           const rect = element.getBoundingClientRect();
@@ -348,18 +327,28 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         };
 
         return {
-          directoryFooterGap: directory && footer
-            ? footer.getBoundingClientRect().top - directory.getBoundingClientRect().bottom
-            : null,
+          headingCopy: [headline, introduction].map((element) => element ? {
+            bottom: element.getBoundingClientRect().bottom,
+            left: element.getBoundingClientRect().left,
+            right: element.getBoundingClientRect().right,
+            top: element.getBoundingClientRect().top,
+          } : null),
+          contentOrder: [heading, directory, footer]
+            .map((element) => element ? {
+              bottom: element.getBoundingClientRect().bottom,
+              top: element.getBoundingClientRect().top,
+            } : null),
           footerBottomGap: contact && footer
             ? contact.getBoundingClientRect().bottom - footer.getBoundingClientRect().bottom
             : null,
-          marqueeAnimationName: marqueeWindow
-            ? getComputedStyle(marqueeWindow.querySelector(".contact-marquee-track")).animationName
-            : null,
-          marqueeWindowVisible: isVisible(marqueeWindow),
-          summaryText: summary?.textContent?.replace(/\s+/g, " ").trim() ?? "",
-          summaryVisible: isVisible(summary),
+          copyEmailVisible: isVisible(copy),
+          marqueeCount: contact.querySelectorAll(".contact-marquee").length,
+          headlineText: headline?.textContent?.trim() ?? "",
+          headlineVisible: isVisible(headline),
+          introductionText: introduction?.textContent?.replace(/\s+/g, " ").trim() ?? "",
+          introductionVisible: isVisible(introduction),
+          primaryLinkHref: primaryLink?.getAttribute("href") ?? null,
+          primaryLinkText: primaryLink?.querySelector(".endpoint-copy b")?.textContent?.trim() ?? "",
         };
       });
       const sectionRhythm = await page.evaluate(() => {
@@ -378,8 +367,6 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         const aboutStepElements = Array.from(document.querySelectorAll(".about-loop-step"));
         const aboutStepRects = aboutStepElements.map((element) => element.getBoundingClientRect());
         const shellSelectors = [
-          ".site-header",
-          ".hero-layout",
           ".about-layout",
           ".experience > .section-kicker",
           ".experience-log",
@@ -404,7 +391,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
             contentSelector: ".about-statement",
             gapProperty: "marginTop",
             gapSelector: ".about-statement",
-            name: "JAXON.CONTEXT",
+            name: "MY.STORY",
             selector: ".about-kicker",
           },
           {
@@ -457,9 +444,9 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
             selector: "#research-title",
           },
           {
-            contentSelector: ".contact-marquee",
+            contentSelector: ".contact-heading",
             gapProperty: "marginTop",
-            gapSelector: ".contact-marquee",
+            gapSelector: ".contact-heading",
             name: "CONTACT.CHANNEL",
             selector: "#contact-title",
           },
@@ -561,6 +548,27 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
                       distancePresent: Boolean(
                         travelMapElement.querySelector(".travel-map-distance"),
                       ),
+                      coreLabelMetrics: Array.from(travelMapElement.querySelectorAll(
+                        ".travel-map-filter-status span, .travel-map-filter-status strong, "
+                          + ".travel-map-stats dt, .travel-map-region-code",
+                      )).map((element) => ({
+                        fontSize: Number.parseFloat(getComputedStyle(element).fontSize),
+                        text: element.textContent?.trim() ?? "",
+                      })),
+                      scrollHint: (() => {
+                        const hint = travelMapElement.querySelector(".travel-map-scroll-hint");
+                        if (!hint) return null;
+                        const style = getComputedStyle(hint);
+                        const rect = hint.getBoundingClientRect();
+                        return {
+                          fontSize: Number.parseFloat(style.fontSize),
+                          text: hint.textContent?.replace(/\s+/g, " ").trim() ?? "",
+                          visible: style.display !== "none"
+                            && style.visibility !== "hidden"
+                            && Number.parseFloat(style.opacity) > 0
+                            && rect.width > 0 && rect.height > 0,
+                        };
+                      })(),
                       filterControlCount: travelMapElement.querySelectorAll(
                         ".travel-map-flags > li",
                       ).length,
@@ -736,7 +744,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
                           dockAlignedToMap: Boolean(
                             dockRect
                             && Math.abs(dockRect.left - travelMapViewportRect.left) <= .75
-                            && Math.abs(dockRect.right - travelMapViewportRect.right) <= .75
+                            && Math.abs(dockRect.right - travelMapRect.right) <= .75
                           ),
                           dockBelowMap: Boolean(
                             dockRect && dockRect.top >= travelMapViewportRect.bottom - .75
@@ -938,7 +946,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
       });
       assert.equal(
         sectionRhythm.alignmentShells.length,
-        11,
+        9,
         `${viewport.width}x${viewport.height} did not render every alignment shell`,
       );
       for (const edge of ["left", "center", "right"]) {
@@ -959,7 +967,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
       assert.deepEqual(
         sectionRhythm.signalHeadings.map(({ text }) => text),
         [
-          "JAXON.CONTEXT",
+          "MY.STORY",
           "FLIGHT.FOOTPRINT",
           "WORKING.LOOP",
           "EXPERIENCE.LOG",
@@ -1040,10 +1048,9 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
           + JSON.stringify(sectionRhythm.aboutPresentation),
       );
       assert.equal(sectionRhythm.aboutPresentation.contextCount, 0);
-      assert.equal(
+      assert.match(
         sectionRhythm.aboutPresentation.introductionText,
-        "I'm Jaxon. I build agents and multimodal systems whose behavior can be observed, "
-          + "tested, and improved.",
+        /I studied engineering in Nanjing and Singapore.*AI agents and multimodal systems/,
       );
       assert.equal(sectionRhythm.aboutPresentation.steps.length, 4);
       assert.ok(
@@ -1067,7 +1074,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
       assert.equal(travelMap.allControlCount, 0);
       assert.equal(travelMap.filterControlCount, generatedTravelData.counts.countries);
       assert.equal(travelMap.filterActive, "false");
-      assert.equal(travelMap.filterStatus, "All signals");
+      assert.equal(travelMap.filterStatus, "All routes");
       assert.deepEqual(travelMap.flagCountryCodes, generatedCountryCodes);
       assert.equal(travelMap.flagListTagName, "UL");
       assert.equal(
@@ -1132,13 +1139,13 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         assert.equal(travelMap.filterLayout.scrollWebkitMaskImage, "none");
         assert.equal(travelMap.filterLayout.firstReachable, true);
         assert.equal(travelMap.filterLayout.lastReachable, true);
-        assert.equal(travelMap.filterLayout.columnCount, 9);
+        assert.equal(travelMap.filterLayout.columnCount, generatedCountryCodes.length);
         assert.equal(travelMap.filterLayout.rowCount, 1);
         assert.deepEqual(
           travelMap.filterLayout.columnSizes,
-          Array.from({ length: 9 }, () => 1),
+          generatedCountryCodes.map(() => 1),
         );
-        assert.deepEqual(travelMap.filterLayout.rowSizes, [9]);
+        assert.deepEqual(travelMap.filterLayout.rowSizes, [generatedCountryCodes.length]);
         assert.equal(
           travelMap.filterLayout.verticalLayout.every((item) => (
             item.topClearance >= 12
@@ -1161,13 +1168,13 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         assert.equal(travelMap.filterLayout.hasHorizontalOverflow, false);
         assert.equal(travelMap.filterLayout.overflowX, "visible");
         assert.equal(travelMap.filterLayout.controlsContainedHorizontally, true);
-        assert.equal(travelMap.filterLayout.columnCount, 9);
+        assert.equal(travelMap.filterLayout.columnCount, generatedCountryCodes.length);
         assert.equal(travelMap.filterLayout.rowCount, 1);
         assert.deepEqual(
           travelMap.filterLayout.columnSizes,
-          Array.from({ length: 9 }, () => 1),
+          generatedCountryCodes.map(() => 1),
         );
-        assert.deepEqual(travelMap.filterLayout.rowSizes, [9]);
+        assert.deepEqual(travelMap.filterLayout.rowSizes, [generatedCountryCodes.length]);
       }
       if (viewport.width === 390) {
         const rail = page.locator(".travel-map-flags-scroll");
@@ -1215,7 +1222,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
                 === (expectSelected ? "true" : "false")
               && button?.getAttribute("aria-pressed")
                 === (expectSelected ? "true" : "false")
-              && status === (expectSelected ? "China" : "All signals")
+              && status === (expectSelected ? "China" : "All routes")
               && (expectSelected || resetEmphasis);
           }, selected);
         };
@@ -1261,6 +1268,17 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         String(generatedTravelData.counts.countries).padStart(2, "0"),
       ]);
       assert.equal(travelMap.distancePresent, false);
+      assert.ok(travelMap.coreLabelMetrics.length >= 4);
+      for (const label of travelMap.coreLabelMetrics) {
+        assert.ok(
+          label.fontSize >= 11,
+          `${viewport.width}x${viewport.height} map label "${label.text}" was ${label.fontSize}px`,
+        );
+      }
+      assert.ok(travelMap.scrollHint, `${viewport.width}x${viewport.height} map scroll hint missing`);
+      assert.match(travelMap.scrollHint.text, /Swipe to explore · tap to filter/);
+      assert.equal(travelMap.scrollHint.visible, viewport.width <= 600);
+      if (viewport.width <= 600) assert.ok(travelMap.scrollHint.fontSize >= 11);
       assert.ok(travelMap.descriptionLength >= 120 && travelMap.descriptionLength <= 240);
       assert.equal(travelMap.mapView, "focus");
       assert.notEqual(
@@ -1277,7 +1295,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
             + JSON.stringify(travelMap.airportViewportCoverage),
         );
       }
-      const expectedMapRatio = viewport.width <= 600 ? 6 / 5 : 3 / 2;
+      const expectedMapRatio = viewport.width <= 600 ? 6 / 5 : 2;
       assert.ok(
         Math.abs(travelMap.viewportWidth / travelMap.viewportHeight - expectedMapRatio) <= 0.02,
         `${viewport.width}x${viewport.height} travel map ratio was `
@@ -1336,17 +1354,17 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
       );
       assert.equal(
         await page.locator(".hero-positioning").textContent(),
-        "AI systems, made inspectable.",
+        "AI Engineer & Traveler",
       );
-      assert.ok(heroPortrait.width > 0 && heroPortrait.height > 0);
+      assert.ok(heroGlobe.width > 0 && heroGlobe.height > 0);
       if (viewport.width <= 900) {
         assert.ok(
           heroName.bottom <= heroPositioning.top + 1
-            && heroPositioning.bottom <= heroPortrait.top + 1
-            && heroPortrait.bottom <= heroCta.top + 1,
+            && heroPositioning.bottom <= heroCta.top + 1
+            && heroCta.bottom <= heroGlobe.top + 1,
           `${viewport.width}x${viewport.height} mobile Hero order was not `
-            + `JAXON → positioning → portrait → CTA: `
-            + JSON.stringify({ heroCta, heroName, heroPortrait, heroPositioning }),
+            + `name → role → index → globe: `
+            + JSON.stringify({ heroCta, heroName, heroGlobe, heroPositioning }),
         );
       }
       assert.ok(
@@ -1355,11 +1373,11 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
       );
       if (viewport.width <= 600) {
         assert.ok(
-          heroCta.width >= 187.5 && heroCta.width <= 208.5,
+          heroCta.width >= 44 && heroCta.width < viewport.width / 3,
           `${viewport.width}x${viewport.height} hero CTA width=${heroCta.width}px`,
         );
       }
-      assert.equal(heroFlow.ctaText, "Explore context");
+      assert.equal(heroFlow.ctaText, "My story");
       assert.equal(
         heroFlow.ctaLabelContained,
         true,
@@ -1372,31 +1390,33 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
           + `${heroFlow.ctaLineCount} lines`,
       );
       assert.equal(
-        contactPresentation.summaryVisible,
-        false,
-        `${viewport.width}x${viewport.height} exposed the screen-reader contact summary`,
-      );
-      assert.equal(
-        contactPresentation.marqueeWindowVisible,
+        contactPresentation.headlineVisible && contactPresentation.introductionVisible,
         true,
-        `${viewport.width}x${viewport.height} hid the contact marquee`,
+        `${viewport.width}x${viewport.height} hid the static contact invitation`,
       );
-      assert.equal(
-        contactPresentation.marqueeAnimationName,
-        "contact-marquee",
-        `${viewport.width}x${viewport.height} removed the contact marquee animation`,
+      assert.equal(contactPresentation.headlineText, "Say hello.");
+      assert.equal(contactPresentation.primaryLinkHref, "mailto:jaxonhu01@gmail.com");
+      assert.equal(contactPresentation.primaryLinkText, "Start a conversation");
+      assert.ok(
+        intersectionArea(...contactPresentation.headingCopy) <= 1,
+        `${viewport.width}x${viewport.height} contact headline overlapped its introduction`,
       );
+      assert.equal(contactPresentation.copyEmailVisible, true);
+      assert.equal(contactPresentation.marqueeCount, 0);
       assert.equal(
-        contactPresentation.summaryText,
-        "For project collaborations, technical consulting, or career opportunities, feel free to reach out.",
+        contactPresentation.introductionText,
+        "Whether it’s about AI, travel, or just something interesting, I’d love to hear from you.",
         `${viewport.width}x${viewport.height} changed the contact message`,
       );
-      assert.ok(
-        contactPresentation.directoryFooterGap >= 36
-          && contactPresentation.directoryFooterGap <= 96,
-        `${viewport.width}x${viewport.height} contact directory/footer gap=`
-          + `${contactPresentation.directoryFooterGap}px`,
-      );
+      for (const [index, block] of contactPresentation.contentOrder.entries()) {
+        assert.ok(block, `${viewport.width}x${viewport.height} contact block ${index} missing`);
+        if (index > 0) {
+          assert.ok(
+            block.top >= contactPresentation.contentOrder[index - 1].bottom - 1,
+            `${viewport.width}x${viewport.height} contact block ${index} overlapped its predecessor`,
+          );
+        }
+      }
       assert.ok(
         contactPresentation.footerBottomGap >= 72
           && contactPresentation.footerBottomGap <= viewport.height * 0.38,
@@ -1437,26 +1457,44 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
           `${viewport.width}x${viewport.height} education node/rail offset=${offset}px`,
         );
       }
-      assert.ok(initialLayout.heroPortrait?.width > 0 && initialLayout.heroPortrait?.height > 0);
-      assert.deepEqual(portraitLayout, {
-        canvasCount: 1,
-        cellSize: "5",
-        fallbackCount: 1,
-        fallbackHeight: "840",
-        fallbackSource: "/assets/jaxon-sea-portrait.webp",
-        fallbackWidth: "840",
-        idleBackgroundCenterRatio: 0,
-        interactive: "true",
-        maskImage: "none",
-        maxFps: "60",
-        opacity: "1",
-        pointerEvents: "auto",
-        ready: "true",
-        terminalButtonCount: 0,
-        terminalCount: 0,
-        touchAction: "pan-y pinch-zoom",
-        visible: true,
+      assert.ok(initialLayout.heroGlobe?.width > 0 && initialLayout.heroGlobe?.height > 0);
+      assert.deepEqual(globeLayout, {
+        ready: "true", touchAction: "pan-y pinch-zoom", posterLoaded: true,
+        routesPainted: true, terrainPainted: true, plane: "true", dimensions: true, visible: true,
       });
+      const atlasBounds = await page.evaluate(() => {
+        const controls = [...document.querySelectorAll(".wordmark, .atlas-contact, .system-mark, .atlas-index a, .atlas-steps button, .atlas-switch, .atlas-map-link")];
+        const boxes = controls.map(control => control.getBoundingClientRect());
+        return {
+          fit: boxes.every(box => box.top >= 0 && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1),
+          overlap: boxes.some((box, index) => boxes.slice(index + 1).some(other => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom)),
+        };
+      });
+      assert.deepEqual(atlasBounds, { fit: true, overlap: false });
+      const switchView = page.locator(".atlas-switch");
+      const selectedPair = await page.locator(".atlas-map-link").getAttribute("data-route-link");
+      await switchView.click();
+      await page.getByRole("button", { name: "View globe" }).waitFor({ timeout: 4_000 });
+      const reliefState = await page.evaluate(() => {
+        const canvas = document.querySelector(".atlas-globe");
+        const bounds = canvas.getBoundingClientRect();
+        const controls = [...document.querySelectorAll(".atlas-zoom button, .atlas-switch, .atlas-map-link")];
+        return {
+          position: window.scrollY,
+          canvasVisible: bounds.top >= -1 && bounds.bottom <= innerHeight + 1 && bounds.width > innerWidth * .55,
+          accessible: controls.length === 4 && controls.every(item => {
+            const rect = item.getBoundingClientRect();
+            return rect.height >= 44 && rect.width >= 44 && rect.left >= 0 && rect.right <= innerWidth + 1;
+          }),
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          route: document.querySelector(".atlas-map-link").dataset.routeLink,
+        };
+      });
+      assert.deepEqual(reliefState, {
+        position: 0, canvasVisible: true, accessible: true, overflow: 0, route: selectedPair,
+      });
+      await switchView.click();
+      await page.getByRole("button", { name: "Open map" }).waitFor({ timeout: 4_000 });
       for (const [pair, area] of Object.entries(initialLayout.hero)) {
         if (pair === "ctaHeight") continue;
         assert.ok(
@@ -1467,7 +1505,8 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
 
       const menuButton = page.locator('button[aria-controls="primary-navigation"]');
       const navigation = page.locator("#primary-navigation");
-      const openMobileNavigation = async () => {
+      assert.equal(await page.locator(".system-mark-static").count(), 0);
+      const openNavigation = async () => {
         await menuButton.click();
         try {
           await page.waitForFunction(() => (
@@ -1507,8 +1546,10 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
               + `${JSON.stringify(state)}; ${String(error)}`,
           );
         }
+        assert.equal(await menuButton.getAttribute("aria-label"), "Close navigation menu");
+        assert.equal((await menuButton.textContent())?.trim(), "Close");
       };
-      if (viewport.width <= 900) {
+      {
         await page.waitForFunction(() => (
           document.querySelector(".site-header")?.getAttribute("data-navigation-ready") === "true"
           && document.querySelector('[aria-controls="primary-navigation"]')
@@ -1522,9 +1563,11 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
           `${viewport.width}x${viewport.height} menu target was ${menuButtonBox.width}x${menuButtonBox.height}`,
         );
         assert.equal(await menuButton.getAttribute("aria-expanded"), "false");
+        assert.equal(await menuButton.getAttribute("aria-label"), "Open navigation menu");
+        assert.equal((await menuButton.textContent())?.trim(), "Menu");
         assert.equal(await navigation.evaluate((element) => getComputedStyle(element).visibility), "hidden");
 
-        await openMobileNavigation();
+        await openNavigation();
         const menuTargets = await navigation.locator("a").evaluateAll((links) => (
           links.map((link) => {
             const rect = link.getBoundingClientRect();
@@ -1543,25 +1586,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
             ?.getAttribute("aria-expanded") === "false"
           && getComputedStyle(document.querySelector("#primary-navigation")).visibility === "hidden"
         ));
-      } else {
-        assert.equal(await menuButton.isVisible(), false);
-        const desktopTargets = await navigation.locator("a").evaluateAll((links) => (
-          links.map((link) => {
-            const rect = link.getBoundingClientRect();
-            return {
-              height: rect.height,
-              visibility: getComputedStyle(link).visibility,
-              width: rect.width,
-            };
-          })
-        ));
-        for (const target of desktopTargets) {
-          assert.equal(target.visibility, "visible");
-          assert.ok(
-            target.width >= 44 && target.height >= 44,
-            `${viewport.width}x${viewport.height} desktop nav link was ${target.width}x${target.height}`,
-          );
-        }
+        assert.equal((await menuButton.textContent())?.trim(), "Menu");
       }
 
       if (viewport.width <= 900) {
@@ -1591,11 +1616,9 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         ));
       }
 
-      for (const id of ["about", "experience", "foundations", "research", "contact"]) {
+      for (const id of ["about", "travel", "experience", "foundations", "research", "contact"]) {
         const link = page.locator(`#primary-navigation a[href="#${id}"]`);
-        if (viewport.width <= 900) {
-          await openMobileNavigation();
-        }
+        await openNavigation();
         await link.click();
         await page.waitForFunction((sectionId) => (
           location.hash === `#${sectionId}`
@@ -1628,8 +1651,12 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         try {
           await page.waitForFunction((sectionId) => {
             const section = document.getElementById(sectionId);
+            if (sectionId === "travel") {
+              return section?.dataset.mapReady === "true"
+                && section.querySelector(".travel-map-canvas")?.getBoundingClientRect().height > 0;
+            }
             const reveal = section?.querySelector(
-              sectionId === "about" ? ".about-layout.reveal" : ".section-kicker.reveal",
+              sectionId === "about" ? ".about-copy.reveal" : ".section-kicker.reveal",
             );
             if (!section || !reveal || section.dataset.sectionVisible !== "true") {
               return false;
@@ -1642,16 +1669,8 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
             if (!revealSettled) return false;
 
             if (sectionId === "about") {
-              const steps = Array.from(section.querySelectorAll(".about-loop-step"));
-              return steps.length === 4
-                && steps.every((step) => {
-                  const rect = step.getBoundingClientRect();
-                  const style = getComputedStyle(step);
-                  return rect.width > 0
-                    && rect.height > 0
-                    && style.visibility !== "hidden"
-                    && Number.parseFloat(style.opacity) > 0;
-                })
+              return section.querySelector(".about-travel")?.dataset.mapReady === "true"
+                && section.querySelectorAll(".travel-pickers select:enabled").length === 2
                 && section.querySelectorAll(
                   "canvas, [class*='about-particle'], [role='tab'], "
                     + "[role='tablist'], [role='tabpanel']",
@@ -1662,6 +1681,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
               const node = section.querySelector(".timeline-node");
               return (
                 log
+                && section.querySelectorAll(".about-loop-step").length === 4
                 && !log.classList.contains("reveal")
                 && section.querySelectorAll(".experience-scan-track").length === 0
                 && !section.hasAttribute("data-trace-motion")
@@ -1686,9 +1706,8 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
                 && canvases.some((canvas) => canvas.getAttribute("data-motion") === "running");
             }
             if (sectionId === "contact") {
-              return getComputedStyle(
-                section.querySelector(".contact-marquee-track"),
-              ).animationPlayState === "running";
+              return section.querySelector(".copy-email")?.getBoundingClientRect().height >= 44
+                && section.querySelector(".contact-introduction")?.textContent.includes("travel");
             }
             return true;
           }, id, { timeout: 2_500 });
@@ -1696,7 +1715,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
           const state = await page.evaluate((sectionId) => {
             const section = document.getElementById(sectionId);
             const reveal = section?.querySelector(
-              sectionId === "about" ? ".about-layout.reveal" : ".section-kicker.reveal",
+              sectionId === "about" ? ".about-copy.reveal" : ".section-kicker.reveal",
             );
             const revealStyle = reveal ? getComputedStyle(reveal) : null;
             const revealTransform = revealStyle
@@ -1710,7 +1729,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
                       "canvas, [class*='about-particle'], [role='tab'], "
                         + "[role='tablist'], [role='tabpanel']",
                     ).length,
-                    stepCount: section.querySelectorAll(".about-loop-step").length,
+                    ready: section.querySelector(".about-travel")?.dataset.mapReady,
                   }
                 : null,
               canvasMotion: Array.from(
@@ -1723,16 +1742,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
                   top: rect.top,
                 };
               }),
-              marquee: section?.querySelector(".contact-marquee-track")
-                ? getComputedStyle(
-                    section.querySelector(".contact-marquee-track"),
-                  ).animationPlayState
-                : null,
-              marqueeWindowDisplay: section?.querySelector(".contact-marquee-window")
-                ? getComputedStyle(
-                    section.querySelector(".contact-marquee-window"),
-                  ).display
-                : null,
+              copyEmail: section?.querySelector(".copy-email")?.getBoundingClientRect().height,
               revealOpacity: revealStyle?.opacity ?? null,
               revealTranslateY: revealTransform?.m42 ?? null,
               guide: section?.querySelector(".experience-log")
@@ -1748,13 +1758,13 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
                   }
                 : null,
               sectionVisible: section?.dataset.sectionVisible ?? null,
-              summary: section?.querySelector(".contact-marquee-summary")
+              introduction: section?.querySelector(".contact-introduction")
                 ? (() => {
-                    const summary = section.querySelector(".contact-marquee-summary");
-                    const rect = summary.getBoundingClientRect();
+                    const introduction = section.querySelector(".contact-introduction");
+                    const rect = introduction.getBoundingClientRect();
                     return {
                       height: rect.height,
-                      visibility: getComputedStyle(summary).visibility,
+                      visibility: getComputedStyle(introduction).visibility,
                       width: rect.width,
                     };
                   })()
@@ -1767,6 +1777,41 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
               + `${JSON.stringify(state)}; ${String(error)}`,
           );
         }
+        const landingTitle = await page.evaluate((sectionId) => {
+          const section = document.getElementById(sectionId);
+          const titleId = section?.getAttribute("aria-labelledby");
+          const title = titleId ? document.getElementById(titleId) : null;
+          const header = document.querySelector(".site-header");
+          if (!title || !header) return null;
+          const rect = title.getBoundingClientRect();
+          const style = getComputedStyle(title);
+          const headerBottom = header.getBoundingClientRect().bottom;
+          return {
+            bottom: rect.bottom,
+            headerBottom,
+            height: rect.height,
+            rendered: rect.width > 0 && rect.height > 0
+              && style.display !== "none"
+              && style.visibility !== "hidden"
+              && Number.parseFloat(style.opacity) >= 0.99,
+            titleId,
+            top: rect.top,
+            unclipped: style.overflowY === "visible"
+              || title.scrollHeight <= title.clientHeight + 1,
+            visibleHeight: Math.max(
+              0,
+              Math.min(rect.bottom, innerHeight) - Math.max(rect.top, headerBottom),
+            ),
+          };
+        }, id);
+        assert.ok(landingTitle, `${viewport.width}x${viewport.height} ${id} landing title missing`);
+        assert.ok(
+          landingTitle.rendered && landingTitle.unclipped
+            && landingTitle.top >= landingTitle.headerBottom - 0.5
+            && landingTitle.visibleHeight >= landingTitle.height - 0.5,
+          `${viewport.width}x${viewport.height} ${id} landing title was not fully visible below `
+            + `the fixed header: ${JSON.stringify(landingTitle)}`,
+        );
       }
 
       const sectionChecks = await page.evaluate(() => {
@@ -1774,9 +1819,10 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
           {
             id: "hero",
             selectors: [
-              ".hero-name",
-              ".hero-positioning",
-              ".hero-pixel-portrait",
+              ".atlas-index",
+              ".atlas-route",
+              ".atlas-details",
+              ".atlas-frame",
               ".hero-cta",
             ],
           },
@@ -1787,17 +1833,20 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
               ".about-kicker",
               ".about-statement",
               ".about-introduction",
-              "#about-loop-title",
-              ".about-loop-list",
-              ".about-loop-step",
-              ".about-loop-detail",
-              ".about-loop-outcome",
+              ".travel-story",
+              ".travel-pickers",
             ],
           },
           {
             id: "experience",
             selectors: [
               "#experience-title",
+              "#about-loop-title",
+              ".about-loop-list",
+              ".about-loop-step",
+              ".about-loop-detail",
+              ".about-loop-outcome",
+              ".experience-note",
               ".experience-entry-copy h3",
               ".experience-group-heading h3",
               ".experience-brand-logo--bytedance",
@@ -1810,6 +1859,7 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
               "#foundations-title",
               ".education-item:nth-child(1) h3",
               ".education-item:nth-child(2) h3",
+              ".education-location",
               ".toolchain-module:first-child",
               ".toolchain-module:last-child",
             ],
@@ -1821,6 +1871,8 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
               ".research-packet",
               ".research-packet:first-child h3",
               ".research-packet:last-child h3",
+              ".paper-title",
+              ".paper-summary",
               ".research-packet:first-child .paper-link",
               ".research-packet:last-child .paper-link",
               ".paper-visual.is-wave",
@@ -1831,7 +1883,9 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
             id: "contact",
             selectors: [
               "#contact-title",
-              ".contact-marquee",
+              ".contact-headline",
+              ".contact-introduction",
+              ".copy-email",
               ".contact-socials a",
               ".site-footer",
             ],
@@ -1897,8 +1951,15 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
 
       const actionTargets = await page.evaluate(() => {
         const selectors = [
-          ".hero-cta",
+          ".atlas-index a",
+          ".atlas-steps button",
+          ".atlas-map-link",
+          ".atlas-contact",
           ".travel-map-flag-button",
+          ".travel-pickers select",
+          ".travel-pickers button",
+          ".education-location",
+          ".copy-email",
           ".paper-link",
           ".contact-socials a",
           ".mobile-load-feedback__retry",
@@ -2007,23 +2068,32 @@ test("fresh export passes the homepage and 404 eight-viewport release matrix", {
         assert.deepEqual(
           {
             fontFamily: title.fontFamily,
-            fontSize: title.fontSize,
             fontWeight: title.fontWeight,
-            letterSpacing: title.letterSpacing,
-            lineHeight: title.lineHeight,
           },
           {
             fontFamily: referenceTitle.fontFamily,
-            fontSize: referenceTitle.fontSize,
             fontWeight: referenceTitle.fontWeight,
-            letterSpacing: referenceTitle.letterSpacing,
-            lineHeight: referenceTitle.lineHeight,
           },
-          `${viewport.width}x${viewport.height} title typography diverged`,
+          `${viewport.width}x${viewport.height} organization titles lost their shared type family`,
         );
         assert.ok(
           Math.abs(title.x - referenceTitle.x) <= 0.75,
           `${viewport.width}x${viewport.height} title x=${title.x}px did not align with ${referenceTitle.x}px`,
+        );
+      }
+      for (const property of ["fontSize", "letterSpacing", "lineHeight"]) {
+        assert.equal(
+          layout.titles[1][property],
+          referenceTitle[property],
+          `${viewport.width}x${viewport.height} company title ${property} diverged`,
+        );
+      }
+      for (const title of layout.titles.slice(2)) {
+        assert.ok(
+          Number.parseFloat(title.fontSize) >= 20
+            && Number.parseFloat(title.fontSize) <= Number.parseFloat(referenceTitle.fontSize),
+          `${viewport.width}x${viewport.height} education title size=${title.fontSize}; `
+            + `expected 20px through company size ${referenceTitle.fontSize}`,
         );
       }
 
@@ -2275,7 +2345,7 @@ test("WebKit smoke covers navigation, viewport CSS, canvases, and 404 recovery",
     ), null, { timeout: 5_000 });
 
     const platformContracts = await page.evaluate(() => {
-      const heroCanvas = document.querySelector(".hero-pixel-canvas");
+      const heroCanvas = document.querySelector(".atlas-globe");
       const researchCanvases = [...document.querySelectorAll(".research-canvas")];
       const travelMap = document.querySelector(".travel-map-canvas");
       const viewportMeta = [...document.querySelectorAll('meta[name="viewport"]')]
@@ -2299,9 +2369,7 @@ test("WebKit smoke covers navigation, viewport CSS, canvases, and 404 recovery",
             && travelMap.getBoundingClientRect().width > 0
             && travelMap.getBoundingClientRect().height > 0
             && Number.parseFloat(getComputedStyle(travelMap).opacity) >= 0.99,
-          loadingDisplay: getComputedStyle(
-            document.querySelector(".travel-map-loading"),
-          ).display,
+          loading: Boolean(document.querySelector(".travel-map-loading")),
           dockGlyphs: (() => {
             const glyphs = Array.from(document.querySelectorAll(".travel-map-flag-icon"));
             return {
@@ -2342,7 +2410,7 @@ test("WebKit smoke covers navigation, viewport CSS, canvases, and 404 recovery",
         transformsNone: true,
       },
       dockProximity: "reduced",
-      loadingDisplay: "none",
+      loading: false,
       mapReady: "true",
       mapView: "focus",
       railMotion: "reduced",
@@ -2363,7 +2431,7 @@ test("WebKit smoke covers navigation, viewport CSS, canvases, and 404 recovery",
       document.querySelector('[aria-controls="primary-navigation"]')
         ?.getAttribute("aria-expanded") === "true"
     ));
-    await page.getByRole("link", { name: "ABOUT" }).click();
+    await page.getByRole("link", { exact: true, name: "ABOUT" }).click();
     await page.waitForFunction(() => location.hash === "#about", null, { timeout: 5_000 });
 
     await page.goto(`${origin}/404.html`, { timeout: 8_000, waitUntil: "load" });

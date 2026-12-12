@@ -1,36 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
-import travelDataJson from "../data/travel.generated.json";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import {
+  airportByIata, city, describeFlights, rankedRoutes, reliefSource, routeById, routeId, travelData,
+  type TravelAirport, type TravelRoute,
+} from "../lib/flights";
 import { SignalHeading } from "./SignalHeading";
-
-type TravelAirport = {
-  city: string;
-  country: string;
-  countryCode: string;
-  iata: string;
-  lat: number;
-  lng: number;
-  visits: number;
-};
-
-type TravelRoute = {
-  bidirectional: boolean;
-  count: number;
-  from: string;
-  to: string;
-};
-
-type TravelData = {
-  airports: TravelAirport[];
-  counts: {
-    airports: number;
-    countries: number;
-    routes: number;
-  };
-  routes: TravelRoute[];
-  schemaVersion: number;
-};
 
 type ProjectedPoint = {
   x: number;
@@ -43,10 +18,9 @@ type CountrySignal = {
   visits: number;
 };
 
-const travelData: TravelData = travelDataJson;
 const MAP_WIDTH = 800;
 const MAP_HEIGHT = 400;
-const WIDE_MAP_ASPECT_RATIO = 3 / 2;
+const WIDE_MAP_ASPECT_RATIO = 2;
 const MOBILE_MAP_ASPECT_RATIO = 6 / 5;
 const MIN_FOCUSED_VIEW_WIDTH = 216;
 const MIN_FOCUSED_VIEW_HEIGHT = 180;
@@ -102,7 +76,7 @@ function clampValue(value: number, minimum: number, maximum: number) {
   return Math.min(Math.max(value, minimum), maximum);
 }
 
-function createFocusedViewBox(airports: TravelAirport[], aspectRatio: number) {
+function createFocusedViewBox(airports: TravelAirport[], aspectRatio: number, zoom = false) {
   if (airports.length === 0) return WORLD_VIEW_BOX;
 
   const points = airports.map(projectPoint);
@@ -119,9 +93,9 @@ function createFocusedViewBox(airports: TravelAirport[], aspectRatio: number) {
     return WORLD_VIEW_BOX;
   }
 
-  const padding = clampValue(Math.max(horizontalSpan, verticalSpan) * .12, 16, 48);
-  let width = Math.max(MIN_FOCUSED_VIEW_WIDTH, horizontalSpan + padding * 2);
-  let height = Math.max(MIN_FOCUSED_VIEW_HEIGHT, verticalSpan + padding * 2);
+  const padding = clampValue(Math.max(horizontalSpan, verticalSpan) * (zoom ? .085 : .12), zoom ? 6 : 16, 48);
+  let width = Math.max(zoom ? 58 : MIN_FOCUSED_VIEW_WIDTH, horizontalSpan + padding * 2);
+  let height = Math.max(zoom ? 48 : MIN_FOCUSED_VIEW_HEIGHT, verticalSpan + padding * 2);
 
   if (width / height < aspectRatio) {
     width = height * aspectRatio;
@@ -147,7 +121,65 @@ function countryFlag(countryCode: string) {
     .join("");
 }
 
-const airportByIata = new Map(travelData.airports.map((airport) => [airport.iata, airport]));
+const mostFrequent = rankedRoutes[0];
+const cityStories: Record<string, string> = {
+  NKG: "I studied electrical engineering and automation at Southeast University in Nanjing.",
+  SIN: "I earned my master’s degree at Nanyang Technological University in Singapore.",
+};
+const countryStories: Record<string, string> = { CN: cityStories.NKG, SG: cityStories.SIN };
+
+function routeSummary(route: TravelRoute) {
+  return `${city(route.from)} – ${city(route.to)}`;
+}
+
+function useMapCamera(target: string) {
+  const canvas = useRef<SVGSVGElement>(null);
+  useLayoutEffect(() => {
+    const map = canvas.current;
+    if (!map) return;
+    const motion = window.matchMedia(REDUCED_MOTION_QUERY);
+    const previous = map.getAttribute("viewBox") ?? target;
+    if (previous === target) return;
+    const start = previous.split(" ").map(Number);
+    const end = target.split(" ").map(Number);
+    const began = performance.now();
+    let frame: number;
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      map.setAttribute("viewBox", target);
+      delete map.dataset.moving;
+    };
+    const step = (now: number) => {
+      const progress = clampValue((now - began) / 320, 0, 1);
+      if (progress >= 1 || motion.matches || document.hidden) {
+        finish();
+        return;
+      }
+      const weight = 1 - (1 - progress) ** 3;
+      map.setAttribute("viewBox", start.map((value, index) => (
+        value + (end[index] - value) * weight
+      )).join(" "));
+      frame = requestAnimationFrame(step);
+    };
+    const bounds = map.getBoundingClientRect();
+    if (motion.matches || bounds.top > innerHeight || bounds.bottom < 0) {
+      map.setAttribute("viewBox", target);
+      return;
+    }
+    map.dataset.moving = "true";
+    frame = requestAnimationFrame(step);
+    motion.addEventListener("change", finish);
+    document.addEventListener("visibilitychange", finish);
+    return () => {
+      cancelAnimationFrame(frame);
+      delete map.dataset.moving;
+      motion.removeEventListener("change", finish);
+      document.removeEventListener("visibilitychange", finish);
+    };
+  }, [target]);
+  return canvas;
+}
+
 const bidirectionalCorridors = travelData.routes.filter((route) => route.bidirectional).length;
 const mobileFocusedViewBox = createFocusedViewBox(travelData.airports, MOBILE_MAP_ASPECT_RATIO);
 const wideFocusedViewBox = createFocusedViewBox(travelData.airports, WIDE_MAP_ASPECT_RATIO);
@@ -183,13 +215,128 @@ export function TravelMap() {
     getServerHydrationSnapshot,
   );
   const [isMobileMap, setIsMobileMap] = useState<boolean | null>(null);
-  const [selectedCountryCode, setSelectedCountryCode] = useState<string | null>(null);
+  const [countryCode, setCountryCode] = useState("");
+  const [airportCode, setAirportCode] = useState("");
+  const [routeKey, setRouteKey] = useState("");
+  const [showRelief, setShowRelief] = useState(false);
   const filterRailRef = useRef<HTMLDivElement>(null);
-  const selectedCountry = countrySignals.find(({ code }) => code === selectedCountryCode) ?? null;
+  const selectedCountry = countrySignals.find(({ code }) => code === countryCode);
+  const airport = airportByIata.get(airportCode);
+  const selectedRoute = routeById.get(routeKey);
+  const filtered = Boolean(selectedCountry || airport || selectedRoute);
+  const airports = travelData.airports.filter(item => !countryCode || item.countryCode === countryCode);
+  const routes = travelData.routes.filter(route => {
+    const ends = [route.from, route.to];
+    return airport ? ends.includes(airport.iata)
+      : !countryCode || ends.some(code => airportByIata.get(code)?.countryCode === countryCode);
+  });
+  const highlightedRoutes = selectedRoute ? [selectedRoute] : routes;
+  const endpoints = new Set(highlightedRoutes.flatMap(route => [route.from, route.to]));
+  const focusAirports = travelData.airports.filter(item => endpoints.has(item.iata));
   const isMapReady = isHydrated && isMobileMap !== null;
-  const activeViewBox = isMobileMap === null
-    ? WORLD_VIEW_BOX
-    : isMobileMap ? mobileFocusedViewBox : wideFocusedViewBox;
+  const overview = isMobileMap ? mobileFocusedViewBox : wideFocusedViewBox;
+  const activeViewBox = filtered
+    ? createFocusedViewBox(focusAirports, isMobileMap ? MOBILE_MAP_ASPECT_RATIO : WIDE_MAP_ASPECT_RATIO, true)
+    : overview;
+  const mapRef = useMapCamera(activeViewBox);
+  useEffect(() => {
+    if (!mapRef.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      setShowRelief(true);
+      observer.disconnect();
+    });
+    observer.observe(mapRef.current);
+    return () => observer.disconnect();
+  }, [mapRef]);
+  const [left, top, width, height] = activeViewBox.split(" ").map(Number);
+  const markerScale = Math.min(1, height / Number(overview.split(" ")[3]));
+  const title = selectedRoute ? routeSummary(selectedRoute)
+    : airport ? `${city(airport.iata)} · ${airport.iata}`
+    : selectedCountry?.name ?? "The route I fly most";
+  const cities = [...new Set(airports.map(item => city(item.iata)))];
+  const connections = [...new Set(focusAirports
+    .filter(item => airport ? item !== airport : item.countryCode !== countryCode)
+    .map(item => city(item.iata)))];
+  const pins = selectedRoute ? focusAirports : airport ? [airport] : selectedCountry && airports.length === 1 ? airports : [];
+  const story = selectedRoute
+    ? `${selectedRoute.from} – ${selectedRoute.to} · ${describeFlights(selectedRoute.count)}${selectedRoute.bidirectional ? " in both directions combined" : ""}.`
+    : airport ? cityStories[airport.iata] ?? `${airport.country} · ${airport.iata}`
+    : selectedCountry ? countryStories[countryCode] ?? cities.join(" · ")
+    : mostFrequent ? `${routeSummary(mostFrequent)} · ${describeFlights(mostFrequent.count)}` : "";
+
+  function selectAirport(code: string) {
+    setAirportCode(code);
+    setRouteKey("");
+    if (code && airportByIata.get(code)?.countryCode !== countryCode) setCountryCode("");
+  }
+
+  function selectRoute(key: string) {
+    if (key && !routes.some(route => routeId(route) === key)) {
+      setCountryCode("");
+      setAirportCode("");
+    }
+    setRouteKey(key);
+  }
+
+  function resetMap() {
+    setCountryCode("");
+    setAirportCode("");
+    setRouteKey("");
+  }
+
+  function pickOnMap(event: MouseEvent<SVGSVGElement>) {
+    const canvas = event.currentTarget;
+    const matrix = canvas.getScreenCTM();
+    if (!matrix) return;
+    const pointer = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    const distance = (point: ProjectedPoint) => Math.hypot(pointer.x - point.x, pointer.y - point.y) * matrix.a;
+    let closestAirport = "";
+    let closestRoute = "";
+    let nearest = 22;
+    for (const item of travelData.airports) {
+      const gap = distance(projectPoint(item));
+      if (gap < nearest) {
+        closestAirport = item.iata;
+        nearest = gap;
+      }
+    }
+    if (nearest > 7) {
+      for (const route of travelData.routes) {
+        const from = airportByIata.get(route.from);
+        const to = airportByIata.get(route.to);
+        if (!from || !to) continue;
+        const start = projectPoint(from);
+        const end = projectPoint(to);
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const fraction = clampValue(
+          ((pointer.x - start.x) * dx + (pointer.y - start.y) * dy) / (dx * dx + dy * dy || 1), 0, 1,
+        );
+        const gap = distance({ x: start.x + dx * fraction, y: start.y + dy * fraction });
+        if (gap < nearest) {
+          nearest = gap;
+          closestRoute = routeId(route);
+        }
+      }
+    }
+    if (closestRoute) selectRoute(closestRoute);
+    else if (closestAirport) selectAirport(closestAirport);
+  }
+
+  useEffect(() => {
+    const links = document.querySelectorAll<HTMLAnchorElement>("[data-airport-link], [data-route-link]");
+    const showSelection = (event: globalThis.MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.button !== 0) return;
+      const { airportLink, routeLink } = (event.currentTarget as HTMLAnchorElement).dataset;
+      if (!(airportLink && airportByIata.has(airportLink)) && !(routeLink && routeById.has(routeLink))) return;
+      setCountryCode("");
+      setAirportCode(airportLink ?? "");
+      setRouteKey(routeLink ?? "");
+    };
+    links.forEach(link => link.addEventListener("click", showSelection));
+    return () => links.forEach(link => link.removeEventListener("click", showSelection));
+  }, []);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(MOBILE_MAP_QUERY);
@@ -565,45 +712,42 @@ export function TravelMap() {
     };
   }, [isHydrated]);
 
-  const toggleCountry = (countryCode: string) => {
-    setSelectedCountryCode((current) => current === countryCode ? null : countryCode);
-  };
-
-  const handleDockKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Escape" || selectedCountryCode === null) return;
-    event.preventDefault();
-    setSelectedCountryCode(null);
+  const toggleCountry = (code: string) => {
+    setCountryCode(current => current === code ? "" : code);
+    setAirportCode("");
+    setRouteKey("");
   };
 
   return (
     <figure
       className="about-travel"
+      id="travel"
+      tabIndex={-1}
       aria-labelledby="travel-map-title"
-      data-filter-active={selectedCountryCode === null ? "false" : "true"}
+      data-filter-active={filtered}
       data-map-ready={isMapReady ? "true" : "false"}
     >
       <figcaption className="travel-map-header">
         <SignalHeading className="travel-map-kicker">
           FLIGHT.FOOTPRINT
         </SignalHeading>
-        <h3 id="travel-map-title">Places leave a signal.</h3>
-        <p>
-          Routes I&apos;ve flown—and the places that keep widening how I see,
-          learn, and build.
-        </p>
+        <h3 id="travel-map-title">Places I’ve been.</h3>
+        <p>{travelData.counts.airports} airports, {travelData.counts.routes} routes. Each airport pair appears once, including return flights.</p>
       </figcaption>
 
       {travelData.airports.length > 0 && travelData.routes.length > 0 ? (
-        <div className="travel-map-stage">
+        <div className="travel-map-stage" onKeyDown={event => {
+          if (event.key === "Escape" && filtered) resetMap();
+        }}>
           <div className="travel-map-viewport">
-            <span className="travel-map-loading" role="status">
-              ACQUIRING MAP SIGNAL
-            </span>
             <svg
+              ref={mapRef}
               className="travel-map-canvas"
-              data-map-view={isMapReady && activeViewBox !== WORLD_VIEW_BOX ? "focus" : "world"}
+              data-map-view={activeViewBox !== WORLD_VIEW_BOX ? "focus" : "world"}
               id="travel-map-canvas"
-              viewBox={activeViewBox}
+              tabIndex={-1}
+              viewBox={wideFocusedViewBox}
+              onClick={pickOnMap}
               preserveAspectRatio="xMidYMid meet"
               role="img"
               aria-labelledby="travel-map-svg-title travel-map-svg-description"
@@ -619,6 +763,17 @@ export function TravelMap() {
                 height={MAP_HEIGHT}
                 aria-hidden="true"
               />
+              {showRelief && (
+                <image
+                  href={reliefSource}
+                  x={MAP_WIDTH / 2}
+                  y={(90 - 66) / 180 * MAP_HEIGHT}
+                  width={MAP_WIDTH / 2}
+                  height={120 / 180 * MAP_HEIGHT}
+                  aria-hidden="true"
+                  className="travel-relief"
+                />
+              )}
 
               <g aria-hidden="true">
                 {travelData.routes.map((route) => {
@@ -626,31 +781,23 @@ export function TravelMap() {
                   const endAirport = airportByIata.get(route.to);
                   if (!startAirport || !endAirport) return null;
 
-                  const routeKey = `${route.from}-${route.to}`;
-                  const strokeWidth = Math.min(1.7, .82 + Math.log2(route.count + 1) * .2);
-                  const routeMatchesSelection = selectedCountryCode === null
-                    || startAirport.countryCode === selectedCountryCode
-                    || endAirport.countryCode === selectedCountryCode;
+                  const key = routeId(route);
+                  const routeMatchesSelection = highlightedRoutes.includes(route);
 
                   return (
                     <g
                       className="travel-map-route"
-                      data-emphasis={selectedCountryCode === null
-                        ? "idle"
-                        : routeMatchesSelection ? "active" : "muted"}
+                      data-emphasis={!filtered ? "idle" : routeMatchesSelection ? "active" : "muted"}
                       data-route-direction={route.bidirectional ? "both" : "one-way"}
-                      data-route-key={routeKey}
-                      key={routeKey}
+                      data-route-key={key}
+                      key={key}
                     >
                       {createRoutePaths(projectPoint(startAirport), projectPoint(endAirport)).map(
                         (path, pathIndex) => (
                           <path
                             className="travel-map-route-path"
                             d={path}
-                            fill="none"
                             key={pathIndex}
-                            strokeWidth={strokeWidth}
-                            vectorEffect="non-scaling-stroke"
                           />
                         ),
                       )}
@@ -663,18 +810,17 @@ export function TravelMap() {
                 {travelData.airports.map((airport) => {
                   const point = projectPoint(airport);
                   const isHub = hubCodes.has(airport.iata);
-                  const airportMatchesSelection = selectedCountryCode === null
-                    || airport.countryCode === selectedCountryCode;
+                  const airportMatchesSelection = selectedRoute ? endpoints.has(airport.iata)
+                    : airportCode ? airport.iata === airportCode : airport.countryCode === countryCode;
 
                   return (
                     <g
                       className="travel-map-airport"
-                      data-emphasis={selectedCountryCode === null
-                        ? "idle"
-                        : airportMatchesSelection ? "active" : "muted"}
+                      data-emphasis={!filtered ? "idle" : airportMatchesSelection ? "active" : "muted"}
+                      data-iata={airport.iata}
                       data-hub={isHub ? "true" : "false"}
                       key={airport.iata}
-                      transform={`translate(${point.x.toFixed(2)} ${point.y.toFixed(2)})`}
+                      transform={`translate(${point.x.toFixed(2)} ${point.y.toFixed(2)}) scale(${markerScale})`}
                     >
                       <title>{`${airport.city} · ${airport.iata}`}</title>
                       <circle className="travel-map-airport-halo" r={isHub ? 6.8 : 5.6} />
@@ -684,30 +830,39 @@ export function TravelMap() {
                 })}
               </g>
             </svg>
+            {pins.map((pin, index) => {
+              const point = projectPoint(pin);
+              const horizontal = (point.x - left) / width;
+              const vertical = (point.y - top) / height;
+              const other = pins[1 - index];
+              const placeLeft = horizontal > .8 || (horizontal >= .2 && (
+                other ? pin.lng < other.lng : horizontal > .5
+              ));
+              const placeAbove = vertical > .8 || (vertical >= .2 && (
+                other ? pin.lat > other.lat : vertical > .5
+              ));
+              return (
+                <span
+                  className="travel-pin"
+                  aria-hidden="true"
+                  key={pin.iata}
+                  style={{
+                    left: `${horizontal * 100}%`,
+                    top: `${vertical * 100}%`,
+                    transform: `translate(${placeLeft ? "calc(-100% - 1.125rem)" : "1.125rem"}, ${placeAbove ? "-100%" : "0"})`,
+                  }}
+                >
+                  {pin.iata}
+                </span>
+              );
+            })}
 
-            <ul className="travel-map-legend" aria-label="Map legend">
-              <li>
-                <span
-                  className="travel-map-legend-mark travel-map-legend-mark--hub"
-                  aria-hidden="true"
-                />
-                <span>Hub node</span>
-              </li>
-              <li>
-                <span
-                  className="travel-map-legend-mark travel-map-legend-mark--route"
-                  aria-hidden="true"
-                />
-                <span>Route signal</span>
-              </li>
-            </ul>
           </div>
 
           <div
             className="travel-map-dock"
             role="group"
             aria-label="Flight footprint controls"
-            onKeyDown={handleDockKeyDown}
           >
             <div className="travel-map-dock-status">
               <dl
@@ -726,7 +881,7 @@ export function TravelMap() {
               </dl>
               <p className="travel-map-filter-status" aria-live="polite" aria-atomic="true">
                 <span>Map filter</span>
-                <strong>{selectedCountry?.name ?? "All signals"}</strong>
+                <strong>{routeKey || airportCode || selectedCountry?.name || "All routes"}</strong>
               </p>
             </div>
 
@@ -741,7 +896,7 @@ export function TravelMap() {
                 aria-label="Filter flight footprint by country or region"
               >
                 {countrySignals.map((country) => {
-                  const isSelected = country.code === selectedCountryCode;
+                  const isSelected = country.code === countryCode;
 
                   return (
                     <li
@@ -776,15 +931,55 @@ export function TravelMap() {
               </ul>
             </div>
 
-            <p className="travel-map-privacy">
-              Build-time aggregate. Exact itinerary details are omitted.
+            <p className="travel-map-scroll-hint">
+              <span aria-hidden="true">↔</span> Swipe to explore · tap to filter
             </p>
+          </div>
+          <div className="travel-explorer">
+            <div className="travel-story" aria-live="polite" aria-atomic="true">
+              <h4>{title}</h4>
+              <p>{story}</p>
+              {filtered && !selectedRoute && (
+                <>
+                  {connections.length > 0 && connections.length <= 4 && <p>Connected to {new Intl.ListFormat("en").format(connections)}.</p>}
+                  <p>{routes.length} {routes.length === 1 ? "route" : "routes"} · {describeFlights(routes.reduce((sum, route) => sum + route.count, 0))}</p>
+                </>
+              )}
+              {!filtered && <p>{isMapReady ? "Pick a region, a dot or a line to explore my flights." : "Static map. Enable JavaScript to explore routes."}</p>}
+            </div>
+            <div className="travel-pickers">
+              <select aria-label="Explore an airport" disabled={!isMapReady} value={airportCode} onChange={event => selectAirport(event.target.value)}>
+                <option value="">{selectedCountry ? `${airports.length} ${airports.length === 1 ? "airport" : "airports"}` : "All airports"}</option>
+                {isMapReady && airports.map(item => (
+                  <option value={item.iata} key={item.iata}>{item.iata} · {city(item.iata)}</option>
+                ))}
+              </select>
+              <select aria-label="Explore a route" disabled={!isMapReady} value={routeKey} onChange={event => selectRoute(event.target.value)}>
+                <option value="">{selectedCountry || airport ? `${routes.length} ${routes.length === 1 ? "route" : "routes"}` : "All routes"}</option>
+                {isMapReady && routes.map(route => (
+                  <option value={routeId(route)} key={routeId(route)}>{route.from} – {route.to}</option>
+                ))}
+              </select>
+              <button type="button" disabled={!filtered} onClick={resetMap}>Reset map</button>
+            </div>
+            <div className="travel-map-notes">
+              <ul className="travel-map-legend" aria-label="Map legend">
+                <li>
+                  <span className="travel-map-legend-mark travel-map-legend-mark--hub" aria-hidden="true" />
+                  <span>Hub</span>
+                </li>
+                <li>
+                  <span className="travel-map-legend-mark travel-map-legend-mark--route" aria-hidden="true" />
+                  <span>Route</span>
+                </li>
+              </ul>
+              <p className="travel-map-privacy">Aggregated routes · itinerary details kept private</p>
+            </div>
           </div>
         </div>
       ) : (
         <div className="travel-map-empty" role="status">
-          <p>TRACE UNAVAILABLE</p>
-          <span>Sync a Flighty export to acquire the next travel signal.</span>
+          <p>No routes to show yet.</p>
         </div>
       )}
     </figure>

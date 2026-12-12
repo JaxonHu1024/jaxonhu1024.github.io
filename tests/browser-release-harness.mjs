@@ -132,14 +132,21 @@ export async function within(promise, label, timeoutMs = 3_000) {
 }
 
 export async function assertFeedbackFitsViewport(page, feedback) {
-  const [feedbackBox, headerBox, viewport] = await Promise.all([
+  const [feedbackBox, headerBox, globeBox, viewport] = await Promise.all([
     feedback.boundingBox(),
     page.locator(".site-header").boundingBox(),
+    page.locator(".atlas-frame").boundingBox(),
     page.evaluate(() => ({ height: innerHeight, width: innerWidth })),
   ]);
 
   assert.ok(feedbackBox, "loading feedback has no rendered box");
   assert.ok(headerBox, "site header has no rendered box");
+  assert.ok(globeBox
+    && feedbackBox.x >= globeBox.x
+    && feedbackBox.y >= globeBox.y
+    && feedbackBox.x + feedbackBox.width <= globeBox.x + globeBox.width
+    && feedbackBox.y + feedbackBox.height <= globeBox.y + globeBox.height,
+  "feedback must stay within the globe frame without covering the headline");
   assert.ok(feedbackBox.x >= 0, `feedback started at x=${feedbackBox.x}px`);
   assert.ok(feedbackBox.y >= 0, `feedback started at y=${feedbackBox.y}px`);
   assert.ok(
@@ -339,6 +346,9 @@ export async function runPerformanceSample(sampleNumber) {
         ?.getAttribute("data-visible") === "false"
     ), null, { timeout: 5_000 });
 
+    const nextRoute = page.getByRole("button", { name: "Next route" });
+    await nextRoute.click({ timeout: 3_000 });
+    await page.waitForFunction(() => document.querySelector(".atlas-kicker")?.textContent === "Route 02");
     const menuButton = page.locator('button[aria-controls="primary-navigation"]');
     await menuButton.click({ timeout: 3_000 });
     await page.waitForFunction(() => (

@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { HeroInteractionController } from "./components/HeroInteractionController";
-import { MobileLoadFeedback } from "./components/MobileLoadFeedback";
 import { SiteTracingBeam } from "./components/SiteTracingBeam";
 import "./fonts.css";
 import "./globals.css";
@@ -15,8 +14,14 @@ export const viewport: Viewport = {
 };
 
 const siteOrigin = "https://jaxonhu1024.github.io";
-const title = "Jaxon | AI Engineer";
-const description = "AI Engineer specializing in AI agents, AIGC, VLMs, LLMs, and autonomous driving.";
+const title = "Jaxon Hu — AI Engineer & Traveler";
+const description = "Follow Jaxon Hu’s travels from Nanjing to Singapore and beyond, and explore his work on AI agents, multimodal systems and sensing.";
+const preview = {
+  url: "/assets/jaxon-signal-og.png",
+  width: 1200,
+  height: 630,
+  alt: "Jaxon Hu, AI engineer and traveler, looking out to sea at dusk",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin),
@@ -32,14 +37,7 @@ export const metadata: Metadata = {
   openGraph: {
     title,
     description,
-    images: [
-      {
-        url: "/assets/jaxon-signal-og.png",
-        width: 1732,
-        height: 908,
-        alt: "JAXON signal field",
-      },
-    ],
+    images: [preview],
     type: "website",
     url: siteOrigin,
   },
@@ -47,7 +45,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title,
     description,
-    images: [{ url: "/assets/jaxon-signal-og.png", alt: "JAXON signal field" }],
+    images: [preview],
   },
 };
 
@@ -65,7 +63,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </head>
       <body>
         <HeroInteractionController />
-        <MobileLoadFeedback />
         <SiteTracingBeam />
         {children}
       </body>

@@ -1,8 +1,10 @@
 import { Navigation } from "./components/Navigation";
-import { HeroPixelPortrait } from "./components/HeroPixelPortrait";
+import { FlightAtlas } from "./components/FlightAtlas";
+import { MobileLoadFeedback } from "./components/MobileLoadFeedback";
 import { ResearchVisual } from "./components/ResearchVisual";
 import { SignalHeading } from "./components/SignalHeading";
 import { TravelMap } from "./components/TravelMap";
+import { CopyEmail } from "./components/CopyEmail";
 
 const currentCompany = "ByteDance";
 
@@ -14,6 +16,8 @@ const alibabaOrganizations = [
 const papers = [
   {
     id: "01",
+    headline: "Detecting breathing through WiFi",
+    summary: "Small changes in a WiFi signal can reveal the rhythm of a breath without a wearable sensor.",
     title: [
       "ResFi: WiFi-Enabled Device-Free",
       "Respiration Detection Based on Deep Learning",
@@ -25,6 +29,8 @@ const papers = [
   },
   {
     id: "02",
+    headline: "Finding locations through road networks",
+    summary: "The pattern of roads and intersections can help pinpoint where an image was taken.",
     title: ["Road-Network-Based", "Fast Geolocalization"],
     venue: "IEEE Transactions on Geoscience and Remote Sensing",
     year: "2021",
@@ -33,7 +39,8 @@ const papers = [
   },
 ];
 
-const contactMessage = "For project collaborations, technical consulting, or career opportunities, feel free to reach out.";
+const email = "jaxonhu01@gmail.com";
+const contactMessage = "Whether it’s about AI, travel, or just something interesting, I’d love to hear from you.";
 const currentYear = new Date().getUTCFullYear();
 const personStructuredData = {
   "@context": "https://schema.org",
@@ -46,7 +53,7 @@ const personStructuredData = {
     "large language models",
     "autonomous driving",
   ],
-  name: "Jaxon",
+  name: "Jaxon Hu",
   sameAs: [
     "https://github.com/JaxonHu1024",
     "https://x.com/HuEnzo33232",
@@ -85,6 +92,7 @@ const aboutWorkingLoop = [
 export default function Home() {
   return (
     <>
+      <link rel="preload" as="image" href="/assets/atlas-poster.webp" fetchPriority="high" />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -97,44 +105,7 @@ export default function Home() {
       <Navigation />
       <main className="site-canvas" id="content" tabIndex={-1}>
         <section className="section hero" id="hero" aria-labelledby="hero-title" tabIndex={-1}>
-          <div className="hero-layout">
-            <header className="hero-copy">
-              <h1 className="hero-name" id="hero-title">
-                JAXON
-              </h1>
-              <p className="hero-positioning">AI systems, made inspectable.</p>
-            </header>
-            <HeroPixelPortrait />
-            <div className="hero-actions">
-              <a className="signal-button hero-cta" href="#about">
-                <span className="hero-cta-label">Explore context</span>
-                <span className="hero-cta-border" aria-hidden="true">
-                  <svg
-                    viewBox="0 0 100 40"
-                    preserveAspectRatio="none"
-                    focusable="false"
-                  >
-                    <rect
-                      className="hero-cta-border-track"
-                      x="1"
-                      y="1"
-                      width="98"
-                      height="38"
-                      pathLength="100"
-                    />
-                    <rect
-                      className="hero-cta-border-signal"
-                      x="1"
-                      y="1"
-                      width="98"
-                      height="38"
-                      pathLength="100"
-                    />
-                  </svg>
-                </span>
-              </a>
-            </div>
-          </div>
+          <FlightAtlas><MobileLoadFeedback /></FlightAtlas>
         </section>
 
         <section
@@ -143,45 +114,20 @@ export default function Home() {
           aria-labelledby="about-title"
           tabIndex={-1}
         >
-          <div className="about-layout reveal">
-            <header className="about-copy">
-              <SignalHeading className="about-kicker">JAXON.CONTEXT</SignalHeading>
+          <div className="about-layout">
+            <header className="about-copy reveal">
+              <SignalHeading className="about-kicker">MY.STORY</SignalHeading>
               <h2 className="about-statement" id="about-title">
-                <span>From model capability</span>
-                <span>to system behavior.</span>
+                A little about me.
               </h2>
               <p className="about-introduction">
-                I&apos;m Jaxon. I build agents and multimodal systems whose behavior
-                can be observed, tested, and improved.
+                I’m Jaxon. I studied engineering in Nanjing and Singapore, then worked at
+                Alibaba and ByteDance. These days I build AI agents and multimodal systems.
+                Along the way, I’ve kept a map of the places I’ve flown.
               </p>
             </header>
 
             <TravelMap />
-
-            <section className="about-working-loop" aria-labelledby="about-loop-title">
-              <header className="about-loop-header">
-                <SignalHeading className="about-loop-kicker">
-                  WORKING.LOOP
-                </SignalHeading>
-                <h3 id="about-loop-title">How I work.</h3>
-              </header>
-
-              <ol className="about-loop-list">
-                {aboutWorkingLoop.map((stage) => (
-                  <li className="about-loop-step" key={stage.index}>
-                    <p className="about-loop-heading">
-                      <span className="about-loop-node" aria-hidden="true" />
-                      <span className="about-loop-index">{stage.index}</span>
-                      <span className="about-loop-label">{stage.label}</span>
-                    </p>
-                    <p className="about-loop-detail">{stage.detail}</p>
-                    <p className="about-loop-outcome">
-                      <strong>{stage.outcome}</strong>
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            </section>
           </div>
         </section>
 
@@ -205,6 +151,7 @@ export default function Home() {
                   <div className="experience-entry-copy">
                     <h3>{currentCompany}</h3>
                     <p>Senior AI Engineer</p>
+                    <p className="experience-note">I build AI agents and test how they use tools and interpret images and text.</p>
                   </div>
                   {/* Static export serves the user-provided SVG directly. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -228,6 +175,7 @@ export default function Home() {
                   <div className="experience-entry-copy">
                     <h3 id="alibaba-group-title">Alibaba</h3>
                     <p>Machine Learning Engineer</p>
+                    <p className="experience-note">I worked on machine learning across two teams, from research to international commerce.</p>
                   </div>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -252,6 +200,25 @@ export default function Home() {
               </div>
             </section>
           </div>
+          <section className="about-working-loop" aria-labelledby="about-loop-title">
+            <header className="about-loop-header">
+              <SignalHeading className="about-loop-kicker">WORKING.LOOP</SignalHeading>
+              <h3 id="about-loop-title">How I work.</h3>
+            </header>
+            <ol className="about-loop-list">
+              {aboutWorkingLoop.map((stage) => (
+                <li className="about-loop-step" key={stage.index}>
+                  <p className="about-loop-heading">
+                    <span className="about-loop-node" aria-hidden="true" />
+                    <span className="about-loop-index">{stage.index}</span>
+                    <span className="about-loop-label">{stage.label}</span>
+                  </p>
+                  <p className="about-loop-detail">{stage.detail}</p>
+                  <p className="about-loop-outcome"><strong>{stage.outcome}</strong></p>
+                </li>
+              ))}
+            </ol>
+          </section>
         </section>
 
         <section
@@ -284,6 +251,7 @@ export default function Home() {
                   />
                   <h3>Nanyang Technological University</h3>
                   <p>MSc in Computer Control and Automation</p>
+                  <a className="education-location" href="#travel-map-canvas" data-airport-link="SIN">Singapore <span aria-hidden="true">↗</span></a>
                 </article>
                 <article className="education-item">
                   <span className="education-node" aria-hidden="true" />
@@ -299,6 +267,7 @@ export default function Home() {
                   />
                   <h3>Southeast University</h3>
                   <p>BEng in Electrical Engineering and Automation</p>
+                  <a className="education-location" href="#travel-map-canvas" data-airport-link="NKG">Nanjing <span aria-hidden="true">↗</span></a>
                 </article>
               </div>
             </div>
@@ -338,11 +307,9 @@ export default function Home() {
               <article className="research-packet" key={paper.id}>
                 <div className="paper-copy">
                   <p className="paper-index">PUBLICATION {paper.id}</p>
-                  <h3 aria-label={paper.title.join(" ")}>
-                    {paper.title.map((line) => (
-                      <span key={line}>{line}</span>
-                    ))}
-                  </h3>
+                  <h3>{paper.headline}</h3>
+                  <p className="paper-summary">{paper.summary}</p>
+                  <p className="paper-title">{paper.title.join(" ")}</p>
                   <p className="paper-venue">{paper.venue}</p>
                   <time className="paper-meta" dateTime={paper.year}>{paper.year}</time>
                   <a className="paper-link" href={paper.href} target="_blank" rel="noreferrer noopener">
@@ -372,37 +339,19 @@ export default function Home() {
               CONTACT.CHANNEL
             </SignalHeading>
 
-            <div className="contact-marquee reveal">
-              <p className="contact-marquee-summary">{contactMessage}</p>
-              <div className="contact-marquee-window">
-                <div className="contact-marquee-track" aria-hidden="true">
-                  {[0, 1].map((group) => (
-                    <span className="contact-marquee-group" key={group}>
-                      {[0, 1, 2].map((repeat) => (
-                        <span className="contact-marquee-item" key={repeat}>
-                          <span>{contactMessage}</span>
-                          <span className="contact-marquee-separator">{"//"}</span>
-                        </span>
-                      ))}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <header className="contact-heading reveal">
+              <h3 className="contact-headline">Say hello.</h3>
+              <p className="contact-introduction">{contactMessage}</p>
+            </header>
 
-            <nav className="contact-directory reveal" aria-label="Contact channels">
+            <nav className="contact-directory" aria-label="Contact channels">
               <ul className="contact-socials">
-                <li>
-                  <a href="mailto:jaxonhu01@gmail.com" aria-label="Email · jaxonhu01@gmail.com">
-                    <span className="endpoint-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" focusable="false">
-                        <path d="M2.5 7.2 12 13l9.5-5.8V6.5A2.5 2.5 0 0 0 19 4H5a2.5 2.5 0 0 0-2.5 2.5v.7Z" />
-                        <path d="M21.5 9.3 12 15 2.5 9.3v8.2A2.5 2.5 0 0 0 5 20h14a2.5 2.5 0 0 0 2.5-2.5V9.3Z" />
-                      </svg>
-                    </span>
-                    <span className="endpoint-copy"><b>EMAIL</b><small>jaxonhu01@gmail.com</small></span>
+                <li className="contact-primary">
+                  <a href={`mailto:${email}`} aria-label={`Start a conversation · Email · ${email}`}>
+                    <span className="endpoint-copy"><b>Start a conversation</b><small id="contact-email">{email}</small></span>
                     <span className="endpoint-arrow" aria-hidden="true">→</span>
                   </a>
+                  <CopyEmail email={email} />
                 </li>
                 <li>
                   <a href="https://github.com/JaxonHu1024" target="_blank" rel="noreferrer noopener" aria-label="GitHub · JaxonHu1024 · opens in new tab">
