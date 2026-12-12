@@ -21,6 +21,7 @@ const contentTypes = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
+  [".jpg", "image/jpeg"],
   [".png", "image/png"],
   [".svg", "image/svg+xml"],
   [".txt", "text/plain; charset=utf-8"],
@@ -113,102 +114,7 @@ export function deferred() {
   return { promise, resolve: resolvePromise };
 }
 
-export async function within(promise, label, timeoutMs = 3_000) {
-  let timeout;
-
-  try {
-    return await Promise.race([
-      promise,
-      new Promise((_, rejectTimeout) => {
-        timeout = setTimeout(
-          () => rejectTimeout(new Error(`Timed out waiting for ${label}`)),
-          timeoutMs,
-        );
-      }),
-    ]);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-export async function assertFeedbackFitsViewport(page, feedback) {
-  const [feedbackBox, headerBox, globeBox, viewport] = await Promise.all([
-    feedback.boundingBox(),
-    page.locator(".site-header").boundingBox(),
-    page.locator(".atlas-frame").boundingBox(),
-    page.evaluate(() => ({ height: innerHeight, width: innerWidth })),
-  ]);
-
-  assert.ok(feedbackBox, "loading feedback has no rendered box");
-  assert.ok(headerBox, "site header has no rendered box");
-  assert.ok(globeBox
-    && feedbackBox.x >= globeBox.x
-    && feedbackBox.y >= globeBox.y
-    && feedbackBox.x + feedbackBox.width <= globeBox.x + globeBox.width
-    && feedbackBox.y + feedbackBox.height <= globeBox.y + globeBox.height,
-  "feedback must stay within the globe frame without covering the headline");
-  assert.ok(feedbackBox.x >= 0, `feedback started at x=${feedbackBox.x}px`);
-  assert.ok(feedbackBox.y >= 0, `feedback started at y=${feedbackBox.y}px`);
-  assert.ok(
-    feedbackBox.x + feedbackBox.width <= viewport.width,
-    "loading feedback overflowed the viewport width",
-  );
-  assert.ok(
-    feedbackBox.y + feedbackBox.height <= viewport.height,
-    "loading feedback overflowed the viewport height",
-  );
-  assert.ok(
-    feedbackBox.y >= headerBox.y + headerBox.height,
-    "loading feedback overlapped the fixed header",
-  );
-}
-
-export function intersectionArea(left, right) {
-  if (!left || !right) {
-    return Number.POSITIVE_INFINITY;
-  }
-
-  const width = Math.max(
-    0,
-    Math.min(left.right, right.right) - Math.max(left.left, right.left),
-  );
-  const height = Math.max(
-    0,
-    Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top),
-  );
-  return width * height;
-}
-
-export async function measurePageGeometry(page, selectors) {
-  return page.evaluate((selectorMap) => {
-    const boxes = Object.fromEntries(
-      Object.entries(selectorMap).map(([name, selector]) => {
-        const rect = document.querySelector(selector)?.getBoundingClientRect();
-        return [
-          name,
-          rect
-            ? {
-                bottom: rect.bottom,
-                height: rect.height,
-                left: rect.left,
-                right: rect.right,
-                top: rect.top,
-                width: rect.width,
-              }
-            : null,
-        ];
-      }),
-    );
-
-    return {
-      boxes,
-      clientWidth: document.documentElement.clientWidth,
-      scrollWidth: document.documentElement.scrollWidth,
-    };
-  }, selectors);
-}
-
-async function installPerformanceObservers(page) {
+export async function installPerformanceObservers(page) {
   await page.addInitScript(() => {
     const supportedEntryTypes = new Set(PerformanceObserver.supportedEntryTypes);
     const metrics = {
@@ -340,42 +246,15 @@ export async function runPerformanceSample(sampleNumber) {
           }),
       );
     });
-    await page.waitForFunction(() => (
-      document.documentElement.dataset.pageActive === "true"
-      && document.querySelector('[data-testid="mobile-load-feedback"]')
-        ?.getAttribute("data-visible") === "false"
-    ), null, { timeout: 5_000 });
-
-    const nextRoute = page.getByRole("button", { name: "Next route" });
-    await nextRoute.click({ timeout: 3_000 });
-    await page.waitForFunction(() => document.querySelector(".atlas-kicker")?.textContent === "Route 02");
-    const menuButton = page.locator('button[aria-controls="primary-navigation"]');
-    await menuButton.click({ timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector('[aria-controls="primary-navigation"]')
-        ?.getAttribute("aria-expanded") === "true"
-    ), null, { timeout: 3_000 });
-    await menuButton.click({ timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector('[aria-controls="primary-navigation"]')
-        ?.getAttribute("aria-expanded") === "false"
-    ), null, { timeout: 3_000 });
-    await menuButton.click({ timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector('[aria-controls="primary-navigation"]')
-        ?.getAttribute("aria-expanded") === "true"
-    ), null, { timeout: 3_000 });
+    await page.waitForSelector('html[data-image="ready"][data-motion="running"]');
+    const menu = page.locator(".menu summary");
+    await menu.click();
+    await page.locator(".motion").click();
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => (
-      document.querySelector('[aria-controls="primary-navigation"]')
-        ?.getAttribute("aria-expanded") === "false"
-    ));
-    const chinaFilter = page.getByRole("button", { exact: true, name: "China" });
-    await chinaFilter.click({ timeout: 3_000 });
-    await page.waitForFunction(() => (
-      document.querySelector('[data-country-code="CN"] .travel-map-flag-button')
-        ?.getAttribute("aria-pressed") === "true"
-    ), null, { timeout: 3_000 });
+    await page.locator(".language").click();
+    await menu.click();
+    await page.locator('.menu a[href="#work"]').click();
+    await page.waitForFunction(() => location.hash === "#work");
     await page.evaluate(() => new Promise((resolvePaint) => {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {

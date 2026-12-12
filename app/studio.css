@@ -1,0 +1,194 @@
+#home {
+  position: relative;
+  height: 100svh;
+  min-height: 32rem;
+  overflow: clip;
+  isolation: isolate;
+  background: #071b29;
+}
+.scene, .scene img, .rain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scene { z-index: -2; transition: transform .4s var(--ease); }
+.scene img { object-position: 50% 54%; }
+.rain { z-index: -1; }
+.identity {
+  position: absolute;
+  inset-inline: var(--edge);
+  top: max(calc(var(--header) + 1.6rem), 18.7%);
+  text-align: center;
+}
+.role {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.44em;
+  color: #c0d4e1;
+  font: 400 clamp(.72rem, .92vw, 1.1rem)/1.35 var(--mono);
+  letter-spacing: .32em;
+  text-indent: .32em;
+  text-transform: uppercase;
+}
+.role::before, .role::after { content: ""; width: 2.25em; border-top: 1px solid #9fb7cb75; }
+.identity h1 {
+  font-size: min(9.08vw, 14.52svh);
+  line-height: 1;
+  letter-spacing: -.05em;
+  white-space: nowrap;
+  margin: .153em 0 .194em;
+}
+.identity h1 span { margin-left: .042em; }
+.identity h1 em { font-size: 1.11em; letter-spacing: -.056em; }
+.intro {
+  font-size: clamp(1rem, min(1.39vw, 2.4svh), 1.72rem);
+  font-weight: 380;
+  letter-spacing: -.017em;
+  color: #d6e1e9;
+  line-height: 1.45;
+}
+.intro:lang(zh-CN) { font-weight: 400; color: #e5edf4; letter-spacing: .035em; font-size: clamp(1rem, 1.33vw, 1.65rem); }
+.hero-foot {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  inset-inline: var(--edge);
+  bottom: max(4.3%, env(safe-area-inset-bottom));
+  font-size: clamp(1rem, 1.166vw, 1.48rem);
+  letter-spacing: -.016em;
+  gap: 3vw;
+  min-height: max(44px, 3.28vw);
+  font-weight: 410;
+}
+.hero-foot a:last-child { margin-left: auto; gap: .65em; }
+.hero-foot a:last-child svg { color: #ff487e; width: 1.2em; height: 1.2em; }
+.down { position: absolute; left: 50%; transform: translateX(-50%); width: 2.5em; height: 2.5em; border-radius: 50%; border: 1px solid #e3edf2a6; }
+.down svg { width: 1.32em; height: 1.32em; }
+.loading {
+  position: absolute;
+  top: var(--header);
+  right: var(--edge);
+  font: .78rem/1.35 var(--mono);
+  color: #d6e1e9;
+  pointer-events: none;
+  animation: fade-in .23s .32s both;
+}
+.fallback, html[data-image="ready"] .loading, html[data-image="error"] .waiting,
+html[data-image="error"] .scene { display: none; }
+html[data-image="error"] .fallback { display: inline; }
+
+.chapter {
+  display: flex;
+  align-items: center;
+  gap: clamp(1.4rem, 2.52vw, 3.2rem);
+  padding-inline: var(--gutter);
+  min-height: clamp(8rem, 11.8vw, 16rem);
+}
+.chapter::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.chapter > span {
+  order: 1;
+  color: var(--muted);
+  font: 400 clamp(.68rem, .88vw, 1.15rem) var(--mono);
+  letter-spacing: .14em;
+}
+.feature {
+  display: flex;
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  aspect-ratio: 1921 / 819;
+  padding: 3rem 5vw 3rem 6vw;
+  overflow: clip;
+}
+.feature picture {
+  z-index: -1;
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(transparent, black 8%, black 92%, transparent);
+}
+.feature img { width: 100%; height: 100%; object-fit: cover; }
+.narrative { width: 27vw; }
+.vision .narrative { margin-left: auto; width: 28.5vw; }
+.narrative small {
+  font: 400 clamp(.76rem, .98vw, 1.22rem) var(--mono);
+  letter-spacing: .09em;
+  display: flex;
+  align-items: center;
+  gap: 1.16em;
+  color: #e0ebf3;
+}
+.narrative small::after { content: ""; border-top: 1px solid #fa4176; width: 2.58em; }
+.narrative h3 {
+  font-size: 4.1vw;
+  line-height: 1.11;
+  font-weight: 445;
+  margin-block: .37em;
+}
+.narrative h3:lang(zh-CN) { font-size: 3.35vw; font-weight: 490; }
+.narrative p {
+  font-size: var(--copy);
+  line-height: 1.52;
+  font-weight: 375;
+  letter-spacing: -.012em;
+  color: var(--body);
+  max-width: 18.6em;
+  text-wrap: balance;
+}
+.narrative p:lang(zh-CN) { font-size: max(1rem, 1.26vw); line-height: 1.75; letter-spacing: .025em; font-weight: 400; }
+html[data-motion] .feature.in-view .narrative { animation: enter .78s var(--ease) both; }
+html[data-motion] .feature.in-view img { animation: settle 1.2s var(--ease) both; }
+@keyframes settle { from { transform: scale(1.028); opacity: .7; } to { transform: none; opacity: 1; } }
+
+@media (min-aspect-ratio: 19/10) {
+  .scene img { object-position: center 61%; }
+  .identity { top: max(calc(var(--header) + 1.6rem), 14%); }
+  .identity h1 { font-size: 12svh; }
+}
+@media (max-aspect-ratio: 4/5) {
+  .scene img { object-position: center 50%; }
+  .identity { top: 18.8%; }
+  .identity h1 { font-size: min(17.18vw, 11.5svh); margin-block: .224em .269em; }
+  .intro, .intro:lang(zh-CN) { font-size: clamp(1rem, 3.95vw, 1.43rem); }
+}
+@media (max-width: 60rem) {
+  .feature, .vision { flex-direction: column; padding: 0; aspect-ratio: auto; }
+  .feature picture {
+    position: relative;
+    order: 2;
+    width: 100%;
+    aspect-ratio: 390 / 276;
+    margin-block: .8125rem 2.2rem;
+    mask-image: linear-gradient(transparent, black 17%, black 83%, transparent);
+  }
+  .agents img { object-position: right center; }
+  .vision img { object-position: left center; }
+  .feature .narrative { width: 100%; padding: 1rem var(--gutter) 0; }
+  .narrative h3 { font-size: clamp(2.18rem, 6vw, 3.6rem); margin-block: .37em .4em; letter-spacing: -.038em; }
+  .narrative h3:lang(zh-CN) { font-size: clamp(1.875rem, 5vw, 3.2rem); }
+  .narrative p { max-width: max(20.7rem, 80%); }
+  .narrative p:lang(zh-CN) { line-height: 1.68; }
+}
+@media (max-width: 46rem) {
+  .intro span span { display: block; }
+  .role { font-size: .645rem; gap: 1.3em; letter-spacing: .28em; }
+  .role::before, .role::after { width: 1.8em; }
+  .hero-foot { bottom: max(3.44%, env(safe-area-inset-bottom)); font-size: .875rem; gap: 3.5vw; }
+  .hero-foot a:first-child { justify-content: flex-start; }
+  .hero-foot a:last-child { gap: .35em; }
+  .intro, .intro:lang(zh-CN) { font-size: max(.98rem, 3.2vw); line-height: 1.5; }
+}
+@media (max-height: 36rem) and (min-aspect-ratio: 1/1) {
+  .identity { top: 5.8rem; }
+  .identity h1 { font-size: 3.6rem; margin-block: .13em; }
+  .intro span span { display: inline; }
+  .intro, .intro:lang(zh-CN) { font-size: 1rem; }
+  .hero-foot { bottom: 1rem; }
+}

@@ -1,27 +1,18 @@
-/* eslint-disable @next/next/no-html-link-for-pages -- The exported 404 must use document navigation because GitHub Pages does not serve RSC routes. */
+"use client";
 
+import { IconArrowUpRight } from "@tabler/icons-react";
 import { Navigation } from "./components/Navigation";
+import { text } from "./components/text";
+import { homeHref } from "./profile";
 
 export default function NotFound() {
   return (
     <>
-      <a className="skip-link" href="#content">
-        Skip to content
-      </a>
-      <Navigation homePath="/" />
-      <main className="not-found section" id="content" tabIndex={-1}>
-        <div className="not-found-panel">
-          <p className="not-found-code">404 / SIGNAL LOST</p>
-          <h1>ROUTE NOT FOUND_</h1>
-          <p className="not-found-copy">
-            The requested coordinate is outside this system.
-          </p>
-          <a className="not-found-link" href="/">
-            <span>RETURN HOME</span>
-            <span className="not-found-link-arrow" aria-hidden="true">→</span>
-          </a>
-        </div>
-        <p className="not-found-signature" aria-hidden="true">JAXON / RECOVERY CHANNEL</p>
+      <Navigation recovery />
+      <main id="content" className="recovery" tabIndex={-1}>
+        <p className="role">404</p>
+        <h1>{text("Page not found", "找不到这个页面")}</h1>
+        <a href={homeHref}>{text("Return home", "返回首页")}<IconArrowUpRight aria-hidden stroke={1.5} /></a>
       </main>
     </>
   );

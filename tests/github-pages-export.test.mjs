@@ -334,7 +334,7 @@ test("exports a complete static GitHub Pages artifact", async () => {
     "index.html",
     "404.html",
     "apple-touch-icon.png",
-    "favicon.svg",
+    "favicon.png",
     "robots.txt",
     "sitemap.xml",
     "THIRD_PARTY_NOTICES.md",
@@ -342,7 +342,7 @@ test("exports a complete static GitHub Pages artifact", async () => {
     assert.equal(await exists(resolve(output, file)), true, `${file} should exist`);
   }
   assert.equal(
-    await exists(resolve(output, "assets/jaxon-signal-og.png")),
+    await exists(resolve(output, "assets/studio-share.jpg")),
     true,
     "the social preview image should be present in the export",
   );
@@ -385,54 +385,53 @@ test("exports a complete static GitHub Pages artifact", async () => {
     }
   }
 
-  const posterPreload = findHeadLinkTags(html).find((tag) => (
-    hasRelToken(tag, "preload")
-    && readAttribute(tag, "href") === "/assets/atlas-poster.webp"
-  ));
-  assert.ok(posterPreload, "homepage should preload the LCP poster");
-  assert.equal(
-    readAttribute(posterPreload, "fetchpriority")?.toLowerCase(),
-    "high",
-    "the LCP poster should retain high fetch priority",
-  );
+  for (const [asset, media] of [
+    ["studio-mobile.webp", "(max-aspect-ratio: 4/5)"],
+    ["studio.webp", "not all and (max-aspect-ratio: 4/5)"],
+  ]) {
+    const preload = findHeadLinkTags(html).find((tag) => (
+      hasRelToken(tag, "preload") && readAttribute(tag, "href") === `/assets/${asset}`
+    ));
+    assert.ok(preload);
+    assert.equal(readAttribute(preload, "media"), media);
+    assert.equal(readAttribute(preload, "fetchpriority"), "high");
+  }
 
-  assert.match(html, /<title>Jaxon Hu — AI Engineer &amp; Traveler<\/title>/);
+  assert.match(html, /<title>Jaxon Hu — AI Engineer<\/title>/);
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
-  assert.match(html, /property="og:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/jaxon-signal-og\.png"/);
-  assert.match(html, /name="twitter:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/jaxon-signal-og\.png"/);
-  assert.match(html, /name="twitter:image:alt" content="Jaxon Hu, AI engineer and traveler, looking out to sea at dusk"/);
-  const preview = await readFile(resolve(output, "assets/jaxon-signal-og.png"));
-  assert.match(html, new RegExp(`property="og:image:width" content="${preview.readUInt32BE(16)}"`));
-  assert.match(html, new RegExp(`property="og:image:height" content="${preview.readUInt32BE(20)}"`));
+  assert.match(html, /property="og:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/studio-share\.jpg"/);
+  assert.match(html, /name="twitter:image" content="https:\/\/jaxonhu1024\.github\.io\/assets\/studio-share\.jpg"/);
+  assert.match(html, /name="twitter:image:alt" content="Jaxon Hu, AI engineer. A studio overlooking a rainy city at night."/);
+  assert.match(html, /property="og:image:width" content="1200"/);
+  assert.match(html, /property="og:image:height" content="630"/);
   assert.match(
     html,
     /<link(?=[^>]*\brel="apple-touch-icon")(?=[^>]*\bhref="https:\/\/jaxonhu1024\.github\.io\/apple-touch-icon\.png")(?=[^>]*\bsizes="180x180")(?=[^>]*\btype="image\/png")[^>]*\/>/,
   );
   assert.match(html, /<script type="application\/ld\+json">/);
-  assert.match(html, new RegExp(`JAXON \/ (?:<!-- -->)?${new Date().getUTCFullYear()}`));
+  assert.match(html, new RegExp(`© ${new Date().getUTCFullYear()} Jaxon Hu`));
   assert.match(robots, /Sitemap: https:\/\/jaxonhu1024\.github\.io\/sitemap\.xml/);
   assert.match(sitemap, /<loc>https:\/\/jaxonhu1024\.github\.io\/<\/loc>/);
-  assert.match(notices, /Aceternity UI — Existing component adaptations/);
-  assert.match(notices, /public-source redistribution permission .* remains unresolved/);
-  assert.doesNotMatch(notices, /React Bits|SpotlightCard|Commons Clause|David Haz/);
+  assert.match(notices, /Paweł Kuna/);
+  assert.match(notices, /SIL Open Font License/);
+  assert.doesNotMatch([html, notFoundHtml, notices, ...(await readdir(resolve(output, "assets")))].join("\n"),
+    /flight|travel|airport|atlas-|globe|flighty|旅行|航班|机场|地图/i);
   assert.match(html, /Road-Network-Based/);
   assert.match(html, /ResFi:/);
   assert.ok(html.indexOf("9831898") < html.indexOf("9170807"));
   assert.doesNotMatch(html, /road-network-geolocalization\.png|codex-clipboard/i);
   assert.notEqual(notFoundHtml, html);
-  assert.match(notFoundHtml, /<title>404 - Signal Lost \| JAXON<\/title>/);
+  assert.match(notFoundHtml, /<title>Page not found — Jaxon Hu<\/title>/);
   assert.match(notFoundHtml, /<meta name="robots" content="noindex, nofollow"\/>/);
   assert.doesNotMatch(notFoundHtml, /rel="canonical"/);
   assert.doesNotMatch(notFoundHtml, /property="og:/);
   assert.doesNotMatch(notFoundHtml, /name="twitter:/);
-  assert.match(notFoundHtml, /404 \/ SIGNAL LOST/);
-  assert.match(notFoundHtml, /ROUTE NOT FOUND_/);
-  assert.match(notFoundHtml, /class="wordmark" href="\/"/);
-  assert.equal(
-    (notFoundHtml.match(/href="\/#(?:about|travel|experience|foundations|research|contact)"/g) ?? []).length,
-    6,
-  );
-  assert.doesNotMatch(notFoundHtml, /EXPERIENCE\.LOG|PUBLICATION 01/);
+  assert.match(notFoundHtml, /class="role">404/);
+  assert.match(notFoundHtml, /class="brand" href="\/#home"/);
+  for (const section of ["home", "work", "about", "contact"]) {
+    assert.ok(notFoundHtml.includes(`href="/#${section}"`));
+  }
+  assert.doesNotMatch(notFoundHtml, /id="publications"/);
 
   const assetPaths = [
     ...html.matchAll(/(?:href|src)="(\/assets\/[^"?]+)(?:\?[^\"]*)?"/g),
@@ -459,12 +458,13 @@ test("keeps optimized visual assets within their checked-in budgets", async () =
     ["logo-alibaba-color.svg", 1_500],
     ["logo-ntu.svg", 83_000],
     ["logo-seu-color.svg", 60_000],
-    ["atlas-poster.webp", 36_000],
-    ["atlas-surface.webp", 120_000],
-    ["atlas-relief.webp", 400_000],
-    ["flight-mark.webp", 5_000],
-    ["jaxon-signal-og.png", 320_000],
-    ["travel-world-solid.svg", 65_000],
+    ["studio.webp", 150_000],
+    ["studio-mobile.webp", 130_000],
+    ["agents.webp", 90_000],
+    ["vision.webp", 165_000],
+    ["window.webp", 110_000],
+    ["jh.webp", 3_000],
+    ["studio-share.jpg", 180_000],
   ]);
 
   for (const [file, budget] of budgets) {
@@ -532,11 +532,10 @@ test("publishes only the required Latin WOFF2 font budget", async () => {
     await Promise.all(fontFiles.map(async (file) => (await stat(resolve(assets, file))).size))
   ).reduce((total, size) => total + size, 0);
 
-  assert.equal(fontFiles.length, 5, `unexpected font files: ${fontFiles.join(", ")}`);
+  assert.equal(fontFiles.length, 2, `unexpected font files: ${fontFiles.join(", ")}`);
   assert.equal(fontFiles.every((file) => file.endsWith(".woff2")), true);
   assert.equal(fontFiles.some((file) => /cyrillic|vietnamese|latin-ext/.test(file)), false);
-  assert.equal(fontFiles.filter((file) => file.startsWith("ibm-plex-mono-latin-")).length, 3);
-  assert.equal(fontFiles.filter((file) => file.startsWith("oxanium-latin-")).length, 1);
+  assert.equal(fontFiles.filter((file) => file.startsWith("ibm-plex-mono-latin-")).length, 1);
   assert.equal(fontFiles.filter((file) => file.startsWith("geist-latin-")).length, 1);
-  assert.ok(fontBytes <= 95_000, `font assets totalled ${fontBytes} bytes`);
+  assert.ok(fontBytes <= 46_000, `font assets totalled ${fontBytes} bytes`);
 });

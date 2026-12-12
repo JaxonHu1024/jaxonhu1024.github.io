@@ -1,26 +1,25 @@
 import type { Metadata, Viewport } from "next";
-import { HeroInteractionController } from "./components/HeroInteractionController";
-import { SiteTracingBeam } from "./components/SiteTracingBeam";
+import { StudioController } from "./components/StudioController";
 import "./fonts.css";
 import "./globals.css";
-import "./scroll-performance.css";
+import "./studio.css";
 
 export const viewport: Viewport = {
   colorScheme: "dark",
   initialScale: 1,
-  themeColor: "#05070B",
+  themeColor: "#04080B",
   viewportFit: "cover",
   width: "device-width",
 };
 
 const siteOrigin = "https://jaxonhu1024.github.io";
-const title = "Jaxon Hu — AI Engineer & Traveler";
-const description = "Follow Jaxon Hu’s travels from Nanjing to Singapore and beyond, and explore his work on AI agents, multimodal systems and sensing.";
+const title = "Jaxon Hu — AI Engineer";
+const description = "I build AI agents and multimodal systems. Explore my work, background and contact details.";
 const preview = {
-  url: "/assets/jaxon-signal-og.png",
+  url: "/assets/studio-share.jpg",
   width: 1200,
   height: 630,
-  alt: "Jaxon Hu, AI engineer and traveler, looking out to sea at dusk",
+  alt: "Jaxon Hu, AI engineer. A studio overlooking a rainy city at night.",
 };
 
 export const metadata: Metadata = {
@@ -30,8 +29,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
   icons: {
     apple: [{ type: "image/png", sizes: "180x180", url: "/apple-touch-icon.png" }],
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
+    icon: "/favicon.png",
   },
   robots: { index: true, follow: true },
   openGraph: {
@@ -51,7 +49,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* Vinext 0.0.50 emits its own default viewport but does not serialize
             viewportFit from the metadata export. Keep this final override until
@@ -60,11 +58,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           name="viewport"
           content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("jaxon.lang")==="zh-CN")document.documentElement.lang="zh-CN"}catch{}` }} />
       </head>
       <body>
-        <HeroInteractionController />
-        <SiteTracingBeam />
         {children}
+        <StudioController />
       </body>
     </html>
   );

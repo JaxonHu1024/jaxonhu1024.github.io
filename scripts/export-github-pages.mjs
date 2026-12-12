@@ -55,17 +55,19 @@ await mkdir(outputDirectory, { recursive: true });
 await cp(resolve(clientDirectory, "assets"), resolve(outputDirectory, "assets"), {
   recursive: true,
 });
-await cp(resolve(root, "public/favicon.svg"), resolve(outputDirectory, "favicon.svg"));
+await cp(resolve(root, "public/favicon.png"), resolve(outputDirectory, "favicon.png"));
 await cp(
   resolve(root, "public/apple-touch-icon.png"),
   resolve(outputDirectory, "apple-touch-icon.png"),
 );
 await cp(resolve(root, "public/robots.txt"), resolve(outputDirectory, "robots.txt"));
 await cp(resolve(root, "public/sitemap.xml"), resolve(outputDirectory, "sitemap.xml"));
-await cp(
-  resolve(root, "THIRD_PARTY_NOTICES.md"),
-  resolve(outputDirectory, "THIRD_PARTY_NOTICES.md"),
-);
+const notices = await Promise.all([
+  "THIRD_PARTY_NOTICES.md",
+  "node_modules/@fontsource-variable/geist/LICENSE",
+  "node_modules/@fontsource/ibm-plex-mono/LICENSE",
+].map((file) => readFile(resolve(root, file), "utf8")));
+await writeFile(resolve(outputDirectory, "THIRD_PARTY_NOTICES.md"), notices.join("\n\n"));
 
 const html = optimizeHeadModulePreloads(await render("/"));
 const notFoundHtml = optimizeHeadModulePreloads(

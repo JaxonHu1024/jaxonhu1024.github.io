@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import NotFound from "../not-found";
 
 export const metadata: Metadata = {
-  title: "404 - Signal Lost | JAXON",
-  description: "The requested route could not be found on JAXON.",
+  title: "Page not found — Jaxon Hu",
+  description: "Return to Jaxon Hu’s personal website.",
   robots: { index: false, follow: false },
   alternates: null,
   openGraph: null,

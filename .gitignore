@@ -43,7 +43,7 @@ next-env.d.ts
 /outputs/
 /work/
 
-# private travel imports
+# private local files
 /data/private/**
 !/data/private/README.md
 [Ff][Ll][Ii][Gg][Hh][Tt][Yy]*.[Cc][Ss][Vv]

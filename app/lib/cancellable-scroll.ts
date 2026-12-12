@@ -31,13 +31,15 @@ export function startCancellableScroll(
   activeScrolls.get(window)?.();
 
   const startY = window.scrollY;
-  const targetY = startY + target.getBoundingClientRect().top;
+  const header = typeof document === "undefined" ? 0 : document.querySelector(".masthead")?.clientHeight ?? 0;
+  const targetY = Math.max(0, startY + target.getBoundingClientRect().top - header);
   const distance = targetY - startY;
 
   target.focus({ preventScroll: true });
   window.history.pushState(null, "", hash);
 
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || distance === 0) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || distance === 0
+    || (typeof document !== "undefined" && document.documentElement.hasAttribute("data-paused"))) {
     window.scrollTo(0, targetY);
     onSettled?.("finished");
     return () => undefined;
